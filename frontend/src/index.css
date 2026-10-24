@@ -1,0 +1,23 @@
+:root {
+  font-family: "Segoe UI", sans-serif;
+  color: #243746;
+  background: #f7f9fc;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+
+body { margin: 0; }
+main { max-width: 42rem; margin: 12vh auto; padding: 1.5rem; }
+h1 { font-size: clamp(1.8rem, 5vw, 2.5rem); line-height: 1.2; }
+p { line-height: 1.6; }
+button {
+  font: inherit;
+  color: white;
+  background: #215a80;
+  border: 0;
+  border-radius: 0.25rem;
+  padding: 0.75rem 1rem;
+  cursor: pointer;
+}
+button:disabled { opacity: 0.65; cursor: wait; }
+button:focus-visible { outline: 3px solid #215a80; outline-offset: 3px; }

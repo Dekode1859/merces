@@ -1,0 +1,66 @@
+
+# Engineering Principles
+
+## Project Skills
+- Project skills live in `.agents/skills/`. Load the relevant `SKILL.md`
+  when its description matches the task; read supporting files only as needed.
+- Architecture: `codebase-design`, `code-simplification`.
+- Product design: `prototype`.
+- Testing: `tdd`, `verification-before-completion`, `webapp-testing`.
+- UX: `web-design-guidelines`, `frontend-design`.
+- Security: `security-review`.
+- Keep these skills local to this repository; do not install or link them
+  into user-wide skill directories or other projects.
+
+## Communication
+- Be concise. Explain decisions, not routine actions.
+- State assumptions only when they materially affect the result.
+- Do not generate lengthy plans for trivial changes.
+
+## Scope
+- Implement only requested behavior.
+- Prefer the smallest understandable change.
+- Reuse existing code, libraries, and conventions.
+- Do not introduce speculative abstractions.
+- No unsolicited migrations, compatibility layers,
+  fallback systems, frameworks, or future-proofing.
+- Do not silently expand scope.
+
+## Architecture
+- Prefer cohesive modules and clear ownership.
+- Keep interfaces smaller than their implementations.
+- Apply SOLID/DRY where they reduce actual complexity.
+- Prefer composition over inheritance where appropriate.
+- Add abstractions when there is a demonstrated need.
+- Do not refactor unrelated code.
+
+## Product and UX
+- Understand the user's goal before implementing UI.
+- Cover loading, empty, success, and failure states
+  where relevant to the requested flow.
+- Preserve established design patterns.
+- A visually rendered feature is not necessarily usable.
+
+## Testing
+- Derive acceptance criteria from requirements,
+  never from the implementation itself.
+- Test behavior through public interfaces.
+- Prefer focused tests that catch plausible defects.
+- Use integration/E2E tests for cross-module flows.
+- Do not add tests merely to increase coverage.
+- Do not equate passing tests with feature acceptance.
+- Distinguish mocked, local, and deployed verification.
+- Never claim a check ran when it did not.
+
+## Security
+- Validate input at appropriate trust boundaries.
+- Enforce authorization where data is accessed.
+- Do not add defensive machinery without a real risk.
+- Never hide failures behind silent fallbacks.
+
+## Completion
+- Review the diff for unnecessary complexity.
+- Verify the requested behavior, not just the build.
+- Report what changed, what was verified, and
+  what remains unverified.
+- Keep the final response brief.
