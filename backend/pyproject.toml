@@ -3,13 +3,23 @@ name = "invoice-management-api"
 version = "0.1.0"
 description = "Application-owned API for the Invoice Management System"
 requires-python = ">=3.13"
-dependencies = ["fastapi", "uvicorn[standard]"]
+dependencies = [
+    "email-validator>=2.3.0",
+    "fastapi",
+    "pillow>=13.0.0",
+    "psycopg[binary]>=3.3.6",
+    "pyjwt[crypto]>=2.15.1",
+    "reportlab>=5.1.0",
+    "uvicorn[standard]",
+]
 
 [dependency-groups]
 dev = [
- "httpx2>=2.16.0",
- "pytest",
- "ruff",
+    "httpx2>=2.16.0",
+    "jsonschema>=4.26.0",
+    "pypdf>=6.21.4",
+    "pytest",
+    "ruff",
 ]
 
 [tool.pytest.ini_options]

@@ -1,0 +1,85 @@
+{
+  "source": "https://app.notion.com/p/3e0e619fcaef81ce90aed191bafb9283",
+  "issuer": {
+    "display_name": "Example Service Studio",
+    "legal_name": "Example Professional",
+    "billing_address": {"line1": "12 Example Road", "city": "Delhi", "state": "Delhi", "postal_code": "110001", "country": "IN"},
+    "contact": {"email": "billing@example.com", "phone": "+91 1100000000"},
+    "payment_details": {"account_name": "Example Service Studio", "bank_name": "Example Bank", "account_number": "000000000000", "ifsc": "EXAM0000001", "upi_id": "example@bank"}
+  },
+  "client": {
+    "display_name": "Example Client",
+    "billing_address": {"line1": "8 Client Road", "city": "Delhi", "state": "Delhi", "postal_code": "110002", "country": "IN"},
+    "contact": {"name": "Accounts team", "email": "accounts@example.com", "phone": "+91 2200000000"},
+    "tax_info": {"gstin": "07AAAAA0000A1Z5"}
+  },
+  "registered_tax_profile": {
+    "tax_registration_type": "gst_registered",
+    "pan": "ABCDE1234F",
+    "gst": {"registered": true, "gstin": "07ABCDE1234F1Z5", "default_tax_rate": "18"}
+  },
+  "cases": [
+    {
+      "id": "simple-service", "purpose": "One service without tax",
+      "draft": {"line_items": [{"description": "Initial consultation", "quantity_value": "1", "unit_rate": "1000"}]},
+      "expected": {"line_totals": ["1000.00"], "subtotal": "1000.00", "tax_total": "0.00", "grand_total": "1000.00"}
+    },
+    {
+      "id": "multiple-services", "purpose": "Ordered quantities and independently worked totals",
+      "draft": {"line_items": [{"description": "Research", "quantity_value": "2", "unit_rate": "125.50"}, {"description": "Document preparation", "quantity_value": "3", "unit_rate": "49.99"}, {"description": "Delivery", "quantity_value": "1", "unit_rate": "20"}]},
+      "expected": {"line_totals": ["251.00", "149.97", "20.00"], "subtotal": "420.97", "tax_total": "0.00", "grand_total": "420.97"}
+    },
+    {
+      "id": "hourly-billing", "purpose": "Fractional hours, four-decimal rates and half-up line rounding",
+      "draft": {"line_items": [{"description": "Consulting hours", "billing_mode": "hours", "quantity_value": "1.25", "unit_rate": "123.4567"}, {"description": "Follow-up call", "billing_mode": "hours", "quantity_value": "0.5", "unit_rate": "0.01"}]},
+      "expected": {"line_totals": ["154.32", "0.01"], "subtotal": "154.33", "tax_total": "0.00", "grand_total": "154.33"}
+    },
+    {
+      "id": "tax-enabled", "purpose": "Saved GST defaults, required SAC/place of supply and split tax",
+      "registered": true,
+      "draft": {"tax": {"enabled": true, "rate": "18", "place_of_supply": "07"}, "line_items": [{"description": "Professional services", "quantity_value": "1", "unit_rate": "1000", "sac_code": "998311"}]},
+      "expected": {"line_totals": ["1000.00"], "subtotal": "1000.00", "tax_total": "180.00", "grand_total": "1180.00", "tax_components": {"cgst": "90.00", "sgst": "90.00", "igst": "0.00"}}
+    },
+    {
+      "id": "incomplete-draft", "purpose": "Save before setup; reject issuance without number allocation; repair and retry the same intent",
+      "incomplete": true,
+      "draft": {"issue_date": null, "line_items": []},
+      "expected_blockers": ["issuer_profile_id", "client_id", "tax_profile", "issue_date", "line_items"],
+      "repair": {"line_items": [{"description": "Recovered service", "quantity_value": "1", "unit_rate": "75"}]},
+      "expected": {"line_totals": ["75.00"], "subtotal": "75.00", "tax_total": "0.00", "grand_total": "75.00"}
+    },
+    {
+      "id": "profile-override", "purpose": "Sparse overrides survive refresh while other saved client fields refresh",
+      "draft": {"overrides": {"client.contact.email": "invoice-only@example.com", "client.billing_address.city": "Mumbai"}, "line_items": [{"description": "Client-specific project", "quantity_value": "1", "unit_rate": "250"}]},
+      "expected": {"line_totals": ["250.00"], "subtotal": "250.00", "tax_total": "0.00", "grand_total": "250.00"}
+    },
+    {
+      "id": "long-invoice", "purpose": "Repeated headings, wrapped text, escaped markup and pagination",
+      "draft": {"notes": "End of long invoice. Please quote the invoice number with payment."},
+      "repeat_line": {"count": 90, "description": "Service {index}: research & planning <confirmed>. Review of project requirements, findings, recommendations and follow-up deliverables.", "quantity_value": "1", "unit_rate": "12.34"},
+      "expected": {"subtotal": "1110.60", "tax_total": "0.00", "grand_total": "1110.60", "minimum_pages": 3}
+    },
+    {
+      "id": "historical-invoice", "purpose": "Changing issuer, payment, client and tax profiles preserves historical JSON and PDF facts",
+      "draft": {"issue_date": "2025-03-31", "due_date": "2025-04-14", "line_items": [{"description": "Historical professional work", "quantity_value": "1", "unit_rate": "500"}]},
+      "expected": {"line_totals": ["500.00"], "subtotal": "500.00", "tax_total": "0.00", "grand_total": "500.00", "financial_year": "2024-25"}
+    },
+    {
+      "id": "interstate-gst", "purpose": "Interstate tax uses IGST",
+      "registered": true,
+      "draft": {"tax": {"enabled": true, "rate": "18", "place_of_supply": "27"}, "line_items": [{"description": "Interstate service", "quantity_value": "1", "unit_rate": "100", "sac_code": "998311"}]},
+      "expected": {"subtotal": "100.00", "tax_total": "18.00", "grand_total": "118.00", "tax_components": {"cgst": "0.00", "sgst": "0.00", "igst": "18.00"}}
+    },
+    {
+      "id": "reverse-charge", "purpose": "Disclose tax without adding it to supplier payable",
+      "registered": true,
+      "draft": {"tax": {"enabled": true, "rate": "18", "place_of_supply": "07", "reverse_charge": true}, "line_items": [{"description": "Reverse-charge service", "quantity_value": "1", "unit_rate": "100", "sac_code": "998311"}]},
+      "expected": {"subtotal": "100.00", "tax_total": "18.00", "grand_total": "100.00"}
+    },
+    {
+      "id": "foreign-currency", "purpose": "Separate currency buckets, never convert or combine currencies",
+      "draft": {"currency": "USD", "line_items": [{"description": "Remote consultation", "quantity_value": "1", "unit_rate": "42.50"}]},
+      "expected": {"subtotal": "42.50", "tax_total": "0.00", "grand_total": "42.50"}
+    }
+  ]
+}
