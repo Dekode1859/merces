@@ -235,7 +235,7 @@ def test_oidc_runtime_is_explicit_and_production_refuses_dev_identity():
         )
 
 
-@pytest.mark.parametrize("mode", ["development", "production"])
+@pytest.mark.parametrize("mode", ["development", "staging", "production"])
 def test_hosted_configuration_defaults_to_oidc_and_derived_callback(mode):
     runtime = Runtime.environment(
         {

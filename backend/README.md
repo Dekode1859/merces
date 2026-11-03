@@ -153,12 +153,32 @@ Tests use genuine SQL constraints/transactions/locks. Only the external identity
 
 ## Deployment
 
-A non-root Dockerfile installs locked runtime dependencies and excludes secrets from the build context.
+Coolify uses the repository Dockerfile with Base Directory `/backend`, Dockerfile
+Location `/Dockerfile`, and port `8000`. No Compose file is needed. Set variables
+as runtime-only; do not expose credentials as build arguments. Use
+`APP_MODE=staging` or `production`, Supabase and OIDC credentials from `.env.example`,
+and the exact HTTPS Pages origin as `FRONTEND_URL`. The image defaults to two
+supervised Uvicorn workers; `WEB_CONCURRENCY` changes the count. Let Coolify manage
+the container restart policy and use `/api/health` for liveness.
 
-~~~powershell
-docker build -t merces-api .
-docker run --rm --env-file .env merces-api python -m app.migrate
-docker run --rm --env-file .env -p 8000:8000 merces-api
-~~~
+Use a separate Supabase project and Casdoor application/organization for staging.
+Apply the existing migrations to that project's database before enabling traffic;
+`DATABASE_URL` is required only by the explicit migration command. No migration
+runs automatically at build time or once per worker. Missing service configuration
+stops the container before its supervisor starts; deployed modes refuse local
+storage and development identities.
 
-Run migrations as a release step, then the API behind HTTPS with an exact frontend origin. No API host has been selected/provisioned. A container build and hosted Supabase signup/session lifecycle have not been verified. The connector requires reauthentication. Local PostgreSQL/HTTP/PDF checks are distinct from hosted verification.
+From the repository root, with a separate populated staging env file:
+
+```powershell
+docker build -t merces-api:check backend
+python backend/scripts/check_image.py merces-api:check
+docker run --rm --env-file PATH_TO_STAGING_ENV merces-api:check python -m app.migrate
+docker run --rm --restart=no --env-file PATH_TO_STAGING_ENV -p 8000:8000 merces-api:check
+```
+
+The image smoke check uses dummy credentials and checks startup, auth guards,
+worker replacement and rejection of missing database configuration. It makes no
+claims about hosted database/provider connectivity. Run hosted integration tests
+after staging is configured. Keep automatic staging and manual production deploys
+in separate Coolify resources.

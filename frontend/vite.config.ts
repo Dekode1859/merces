@@ -8,19 +8,22 @@ export default defineConfig(({ command, mode }) => {
   const authMode = env.AUTH_MODE ?? (development && env.DEV_ACCOUNT_ID ? "development" : "oidc");
   const databaseBackend = env.DATABASE_BACKEND ?? (env.SUPABASE_URL ? "supabase-rest" : "sqlite");
   const localIdentity = development && authMode === "development";
-  if (!["development", "production"].includes(env.APP_MODE ?? "")) {
+  if (!["development", "staging", "production"].includes(env.APP_MODE ?? "")) {
     throw new Error(
-      "APP_MODE must be explicitly set to development or production.",
+      "APP_MODE must be explicitly set to development, staging or production.",
     );
   }
   if (
     !development &&
     Object.entries(env).some(([key, value]) => key.startsWith("DEV_") && value)
   ) {
-    throw new Error("Production refuses DEV_* configuration.");
+    throw new Error(`${env.APP_MODE === "staging" ? "Staging" : "Production"} refuses DEV_* configuration.`);
+  }
+  if (!development && authMode !== "oidc") {
+    throw new Error("Deployed builds require OIDC authentication.");
   }
   if (command === "build" && development) {
-    throw new Error("Production builds require APP_MODE=production.");
+    throw new Error("Deployed builds require APP_MODE=staging or production.");
   }
   if (
     localIdentity &&

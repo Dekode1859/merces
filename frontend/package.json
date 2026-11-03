@@ -9,7 +9,9 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "test:e2e": "playwright test",
-    "contracts": "node scripts/generate-contracts.mjs"
+    "contracts": "node scripts/generate-contracts.mjs",
+    "build:pages": "npm run build && wrangler pages functions build --outdir .pages-functions --compatibility-date 2026-11-03",
+    "test:deployment": "node --test tests/pages-proxy.test.mjs && playwright test runtime.spec.ts"
   },
   "dependencies": {
     "react": "^19.3.1",
@@ -23,6 +25,7 @@
     "@vitejs/plugin-react": "^6.1.2",
     "oxlint": "^1.88.0",
     "typescript": "~6.0.3",
-    "vite": "^8.3.4"
+    "vite": "^8.3.4",
+    "wrangler": "4.157.0"
   }
 }

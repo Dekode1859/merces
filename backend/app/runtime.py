@@ -25,12 +25,13 @@ class Runtime:
     @classmethod
     def environment(cls, env: Mapping[str, str]):
         mode = env.get("APP_MODE", "")
-        if mode not in ("development", "production"):
+        if mode not in ("development", "staging", "production"):
             raise RuntimeError(
-                "APP_MODE is not set to development or production. Set development "
+                "APP_MODE must be development, staging or production. Set development "
                 "with DEV_DATABASE_PATH, DEV_ACCOUNT_ID and DEV_AUTH_SIGNING_KEY, "
                 "or launch production with DATABASE_URL and SUPABASE_URL."
             )
+        deployed = mode in ("staging", "production")
         auth_mode = env.get(
             "AUTH_MODE",
             "development"
@@ -39,12 +40,12 @@ class Runtime:
         )
         if auth_mode not in ("development", "oidc"):
             raise RuntimeError("AUTH_MODE must be development or oidc.")
-        if mode == "production" and auth_mode != "oidc":
-            raise RuntimeError("Production requires OIDC authentication.")
-        if mode == "production" and any(
+        if deployed and auth_mode != "oidc":
+            raise RuntimeError(f"{mode.capitalize()} requires OIDC authentication.")
+        if deployed and any(
             value for name, value in env.items() if name.startswith("DEV_")
         ):
-            raise RuntimeError("Production refuses DEV_* configuration.")
+            raise RuntimeError(f"{mode.capitalize()} refuses DEV_* configuration.")
         backend = env.get(
             "DATABASE_BACKEND",
             "supabase-rest"
@@ -72,7 +73,7 @@ class Runtime:
                 raise RuntimeError(
                     "SUPABASE_SECRET_KEY must be a server-only secret key."
                 )
-            if mode == "production" or auth_mode == "oidc":
+            if deployed or auth_mode == "oidc":
                 if any(value for name, value in env.items() if name.startswith("DEV_")):
                     raise RuntimeError("Production refuses DEV_* configuration.")
                 return cls(
@@ -97,11 +98,19 @@ class Runtime:
                 supabase_secret_key=key,
                 auth_mode="development",
             )
-        if mode == "production":
+        if deployed:
             if backend != "postgresql":
-                raise RuntimeError("Production requires PostgreSQL or Supabase REST.")
+                raise RuntimeError(
+                    f"{mode.capitalize()} requires PostgreSQL or Supabase REST."
+                )
             if not env.get("DATABASE_URL"):
-                raise RuntimeError("Production requires DATABASE_URL.")
+                raise RuntimeError(f"{mode.capitalize()} requires DATABASE_URL.")
+            database = urlsplit(env["DATABASE_URL"])
+            if (
+                database.scheme not in ("postgres", "postgresql")
+                or not database.hostname
+            ):
+                raise RuntimeError("DATABASE_URL must be a PostgreSQL server URL.")
             return cls(
                 mode,
                 env["DATABASE_URL"],
