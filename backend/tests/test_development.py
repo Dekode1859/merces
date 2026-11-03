@@ -47,7 +47,7 @@ def headers(runtime, subject=None):
     "env,match",
     [
         ({}, "APP_MODE"),
-        ({"APP_MODE": "staging"}, "APP_MODE"),
+        ({"APP_MODE": "invalid"}, "APP_MODE"),
         ({"APP_MODE": "development"}, "Local OIDC requires"),
         ({"APP_MODE": "production"}, "Production requires"),
         (

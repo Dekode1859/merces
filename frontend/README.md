@@ -42,27 +42,26 @@ The API's existing authentication dependency verifies signature, issuer, audienc
 
 SQLite transactions preserve revision checks, numbering, idempotency, immutable invoice history, and atomic finalization. Calculations, validation, invoice finalization, copying and PDF rendering use the shared application code. SQLite is a local development adapter, not a claim of PostgreSQL operational equivalence.
 
-## Production
+## Cloudflare Pages
 
-Configure the API from `backend/.env.example`, including OIDC settings and
-Supabase REST credentials. Production rejects `DEV_*` settings. Invalid
-configuration fails startup. Proxy `/api` to FastAPI at the frontend origin.
+Use root directory `frontend`, build command `npm run build:pages`, and output
+`dist`. Node is pinned in `.node-version`. Set build variable `APP_MODE=staging`
+or `production`; both produce optimized builds with real OIDC authentication.
+Set runtime binding `API_ORIGIN` to that environment's HTTPS Coolify API origin.
+Leave `VITE_API_BASE_URL` unset. Pages Functions proxy only `/api` requests;
+static frontend assets remain on the CDN. Cookies, CSRF Origin headers and OIDC
+redirects pass through the proxy, and API responses are never cached.
 
-The launcher passes `backend/.env` to Vite. For standalone frontend commands, use
-`uv run --env-file ../backend/.env --no-project npm.cmd run dev` from `frontend/`
-(or `build` / `test:e2e`). There is no separate frontend example.
+Use separate staging/production Pages projects with stable custom HTTPS domains.
+Match each API's `FRONTEND_URL` and Casdoor callback to its Pages domain, ending
+callbacks in `/api/auth/callback`. Random PR preview origins are not registered
+login environments. Keep backend secrets out of Pages. Configure the Pages
+runtime compatibility date to `2026-11-03` and fail closed for Functions.
 
-For a frontend production build using shell settings:
-
-```powershell
-$env:APP_MODE='production'
-npm run build
-```
-
-Production builds reject development mode and `DEV_*` settings. Hosted login,
-session restoration, CSRF-protected writes and revoking logout are implemented.
-Provider tokens stay on the backend. `VITE_API_BASE_URL` selects an API origin;
-a same-origin `/api` proxy is recommended.
+GitHub PR checks build both modes and compile the Pages Function, plus validate
+the API Docker image. They do not deploy or require hosted credentials. Require
+these checks in repository branch protection before enabling automatic staging
+deployment; production deployment remains manual.
 
 ## Verification
 
