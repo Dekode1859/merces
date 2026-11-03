@@ -551,7 +551,6 @@ export function Settings({ changed }: { changed: () => void }) {
       const p = await api.settings();
       setValue({
         locale: p.locale,
-        currency: p.currency,
         date_format: p.date_format,
         timezone: p.timezone,
         default_invoice_template_id: p.default_invoice_template_id,
@@ -598,24 +597,6 @@ export function Settings({ changed }: { changed: () => void }) {
                 value={value.locale ?? ""}
                 onChange={(e) => setValue({ ...value, locale: e.target.value })}
               />
-              <label className="field">
-                <span>Currency</span>
-                <select
-                  value={value.currency}
-                  onChange={(e) =>
-                    setValue({
-                      ...value,
-                      currency: e.target.value as SettingsPatch["currency"],
-                    })
-                  }
-                >
-                  {["INR", "USD", "EUR", "GBP", "AUD", "CAD", "SGD"].map(
-                    (c) => (
-                      <option key={c}>{c}</option>
-                    ),
-                  )}
-                </select>
-              </label>
               <Field
                 label="Timezone"
                 value={value.timezone ?? ""}

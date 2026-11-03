@@ -20,7 +20,7 @@ class WorkspaceRepository:
         with self.database.connect() as connection:
             account = connection.execute(
                 """
-                INSERT INTO invoicing.accounts
+                INSERT INTO public.accounts
                     (id, identity_issuer, identity_subject, email)
                 VALUES (%s, %s, %s, %s)
                 ON CONFLICT (identity_issuer, identity_subject)
@@ -30,7 +30,7 @@ class WorkspaceRepository:
                 (uuid4(), identity.issuer, identity.subject, identity.email),
             ).fetchone()["id"]
             connection.execute(
-                "INSERT INTO invoicing.settings_profiles (id, account_id) VALUES "
+                "INSERT INTO public.settings_profiles (id, account_id) VALUES "
                 "(%s, %s) "
                 "ON CONFLICT (account_id) DO NOTHING",
                 (uuid4(), account),
@@ -41,14 +41,14 @@ class WorkspaceRepository:
         with self.database.connect() as connection:
             if changes:
                 connection.execute(
-                    "UPDATE invoicing.accounts SET display_name = %s, "
+                    "UPDATE public.accounts SET display_name = %s, "
                     "updated_at = clock_timestamp() WHERE id = %s",
                     (changes["display_name"], account),
                 )
             return connection.execute(
                 "SELECT a.id, a.email, a.display_name, a.status, a.created_at, "
-                "a.updated_at, s.id AS settings_profile_id FROM invoicing.accounts a "
-                "JOIN invoicing.settings_profiles s ON s.account_id = a.id "
+                "a.updated_at, s.id AS settings_profile_id FROM public.accounts a "
+                "JOIN public.settings_profiles s ON s.account_id = a.id "
                 "WHERE a.id = %s",
                 (account,),
             ).fetchone()
@@ -57,12 +57,12 @@ class WorkspaceRepository:
         with self.database.connect() as connection:
             if changes:
                 connection.execute(
-                    "UPDATE invoicing.settings_profiles SET data = data || %s, "
+                    "UPDATE public.settings_profiles SET data = data || %s, "
                     "updated_at = clock_timestamp() WHERE account_id = %s",
                     (Jsonb(changes), account),
                 )
             row = connection.execute(
-                "SELECT * FROM invoicing.settings_profiles WHERE account_id = %s",
+                "SELECT * FROM public.settings_profiles WHERE account_id = %s",
                 (account,),
             ).fetchone()
             return {**SettingsPatch().model_dump(), **document_record(row)}
@@ -70,7 +70,7 @@ class WorkspaceRepository:
     def tax_profile(self, account: UUID, changes: dict | None = None, *, patch=False):
         with self.database.connect() as connection:
             issuer = connection.execute(
-                "SELECT id FROM invoicing.issuer_profiles WHERE account_id = %s FOR"
+                "SELECT id FROM public.issuer_profiles WHERE account_id = %s FOR"
                 " UPDATE",
                 (account,),
             ).fetchone()
@@ -79,7 +79,7 @@ class WorkspaceRepository:
                     404, "ISSUER_PROFILE_NOT_FOUND", "Set up a billing profile first."
                 )
             row = connection.execute(
-                "SELECT * FROM invoicing.tax_profiles WHERE issuer_profile_id = %s",
+                "SELECT * FROM public.tax_profiles WHERE issuer_profile_id = %s",
                 (issuer["id"],),
             ).fetchone()
             if changes is not None:
@@ -89,11 +89,12 @@ class WorkspaceRepository:
                     )
                 data = tax_profile_data(row["data"] if row else {}, changes, patch)
                 row = connection.execute(
-                    "INSERT INTO invoicing.tax_profiles (id, issuer_profile_id, data) "
-                    "VALUES (%s, %s, %s) ON CONFLICT (issuer_profile_id) DO UPDATE "
+                    "INSERT INTO public.tax_profiles (id, issuer_profile_id, data, "
+                    "account_id) "
+                    "VALUES (%s, %s, %s, %s) ON CONFLICT (issuer_profile_id) DO UPDATE "
                     "SET data = EXCLUDED.data, updated_at = clock_timestamp() "
                     "RETURNING *",
-                    (uuid4(), issuer["id"], Jsonb(data)),
+                    (uuid4(), issuer["id"], Jsonb(data), account),
                 ).fetchone()
             if not row:
                 raise ApiError(
@@ -103,41 +104,35 @@ class WorkspaceRepository:
                 **row["data"],
                 **{
                     key: row[key]
-                    for key in ("id", "issuer_profile_id", "created_at", "updated_at")
+                    for key in (
+                        "id",
+                        "account_id",
+                        "issuer_profile_id",
+                        "created_at",
+                        "updated_at",
+                    )
                 },
             }
 
     def client_record(self, row):
         with self.database.connect() as connection:
-            rows = connection.execute(
-                "SELECT currency, count(*) AS invoice_count, max(issue_date) AS "
+            metrics = connection.execute(
+                "SELECT count(*) AS invoice_count, max(issue_date) AS "
                 "last_invoice_date, "
-                "sum(grand_total) AS billed_amount, "
+                "COALESCE(sum(grand_total), 0) AS billed_amount, "
                 "COALESCE(sum(grand_total) FILTER (WHERE payment_status = 'paid'), "
                 "0) AS paid_amount, "
                 "COALESCE(sum(grand_total) FILTER (WHERE payment_status = "
                 "'unpaid'), 0) AS unpaid_amount "
-                "FROM invoicing.invoices WHERE account_id = %s AND client_id = %s "
-                "GROUP BY currency ORDER BY currency",
+                "FROM public.invoices WHERE account_id = %s AND client_id = %s",
                 (row["account_id"], row["id"]),
-            ).fetchall()
-        metrics = {
-            "invoice_count": sum(item["invoice_count"] for item in rows),
-            "last_invoice_date": max(
-                (item["last_invoice_date"] for item in rows), default=None
-            ),
-            "currencies": [
+            ).fetchone()
+            metrics.update(
                 {
-                    "currency": item["currency"],
-                    "invoice_count": item["invoice_count"],
-                    **{
-                        key: money(item[key])
-                        for key in ("billed_amount", "paid_amount", "unpaid_amount")
-                    },
+                    key: money(metrics[key])
+                    for key in ("billed_amount", "paid_amount", "unpaid_amount")
                 }
-                for item in rows
-            ],
-        }
+            )
         return {
             **row["data"],
             "metrics": metrics,
@@ -170,7 +165,7 @@ class WorkspaceRepository:
             )
         with self.database.connect() as connection:
             row = connection.execute(
-                "INSERT INTO invoicing.clients (id, account_id, data) VALUES (%s, "
+                "INSERT INTO public.clients (id, account_id, data) VALUES (%s, "
                 "%s, %s) RETURNING *",
                 (uuid4(), account, Jsonb(data)),
             ).fetchone()
@@ -179,7 +174,7 @@ class WorkspaceRepository:
     def client(self, account: UUID, client_id: UUID, changes: dict | None = None):
         with self.database.connect() as connection:
             row = connection.execute(
-                "SELECT * FROM invoicing.clients WHERE account_id = %s AND id = %s "
+                "SELECT * FROM public.clients WHERE account_id = %s AND id = %s "
                 "FOR UPDATE",
                 (account, client_id),
             ).fetchone()
@@ -190,7 +185,7 @@ class WorkspaceRepository:
                     {**row["data"], **changes}
                 ).model_dump(mode="json")
                 row = connection.execute(
-                    "UPDATE invoicing.clients SET data = %s, updated_at = "
+                    "UPDATE public.clients SET data = %s, updated_at = "
                     "clock_timestamp() "
                     "WHERE account_id = %s AND id = %s RETURNING *",
                     (Jsonb(merged), account, client_id),
@@ -200,7 +195,7 @@ class WorkspaceRepository:
     def client_state(self, account: UUID, client_id: UUID, *, archive: bool):
         with self.database.connect() as connection:
             row = connection.execute(
-                "UPDATE invoicing.clients SET status = %s, archived_at = "
+                "UPDATE public.clients SET status = %s, archived_at = "
                 "CASE WHEN %s THEN COALESCE(archived_at, clock_timestamp()) ELSE "
                 "NULL END, "
                 "updated_at = clock_timestamp() WHERE account_id = %s AND id = %s "
@@ -215,7 +210,7 @@ class WorkspaceRepository:
         try:
             with self.database.connect() as connection:
                 deleted = connection.execute(
-                    "DELETE FROM invoicing.clients WHERE account_id = %s AND id = "
+                    "DELETE FROM public.clients WHERE account_id = %s AND id = "
                     "%s RETURNING id",
                     (account, client_id),
                 ).fetchone()
@@ -243,10 +238,10 @@ class WorkspaceRepository:
         parameters = (account, status, status, search, search, search)
         with self.database.connect() as connection:
             total = connection.execute(
-                "SELECT count(*) AS n FROM invoicing.clients WHERE " + where, parameters
+                "SELECT count(*) AS n FROM public.clients WHERE " + where, parameters
             ).fetchone()["n"]
             query = sql.SQL(
-                "SELECT * FROM invoicing.clients WHERE "
+                "SELECT * FROM public.clients WHERE "
                 + where
                 + " ORDER BY {} LIMIT %s OFFSET %s"
             ).format(sql.SQL(orders[sort]))
@@ -266,11 +261,11 @@ class WorkspaceRepository:
                 "SELECT count(*) AS total_clients, count(*) FILTER (WHERE status = "
                 "'active') AS active_clients, "
                 "count(*) FILTER (WHERE status = 'archived') AS archived_clients "
-                "FROM invoicing.clients WHERE account_id = %s",
+                "FROM public.clients WHERE account_id = %s",
                 (account,),
             ).fetchone()
             counts["served_clients"] = connection.execute(
-                "SELECT count(DISTINCT client_id) AS n FROM invoicing.invoices "
+                "SELECT count(DISTINCT client_id) AS n FROM public.invoices "
                 "WHERE account_id = %s",
                 (account,),
             ).fetchone()["n"]

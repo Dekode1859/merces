@@ -76,7 +76,7 @@ def test_full_billing_workflow_through_a_running_http_server(profile_api):
                     headers=headers,
                     params={"from": "2026-04-01", "to": "2026-04-30"},
                 )
-                assert summary.json()["currencies"][0]["paid_amount"] == "1500.15"
+                assert summary.json()["paid_amount"] == "1500.15"
                 assert (
                     client.get(
                         f"/api/v1/clients/{customer['id']}/invoices", headers=headers

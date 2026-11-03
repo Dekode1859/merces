@@ -20,8 +20,8 @@ class PostgresProfiles:
     def get(self, account: UUID) -> dict | None:
         with self.database.connect() as connection:
             row = connection.execute(
-                "SELECT p.*, t.id AS tax_profile_id FROM invoicing.issuer_profiles p "
-                "LEFT JOIN invoicing.tax_profiles t ON t.issuer_profile_id = p.id "
+                "SELECT p.*, t.id AS tax_profile_id FROM public.issuer_profiles p "
+                "LEFT JOIN public.tax_profiles t ON t.issuer_profile_id = p.id "
                 "WHERE p.account_id = %s",
                 (account,),
             ).fetchone()
@@ -32,7 +32,7 @@ class PostgresProfiles:
             AssetRepository.validate_branding(connection, account, data["branding"])
             row = connection.execute(
                 """
-                INSERT INTO invoicing.issuer_profiles (id, account_id, data)
+                INSERT INTO public.issuer_profiles (id, account_id, data)
                 VALUES (%s, %s, %s)
                 ON CONFLICT (account_id) DO UPDATE
                 SET data = EXCLUDED.data, updated_at = clock_timestamp()
@@ -41,7 +41,7 @@ class PostgresProfiles:
                 (uuid4(), account, Jsonb(data)),
             ).fetchone()
             tax = connection.execute(
-                "SELECT id FROM invoicing.tax_profiles WHERE issuer_profile_id = %s",
+                "SELECT id FROM public.tax_profiles WHERE issuer_profile_id = %s",
                 (row["id"],),
             ).fetchone()
             row["tax_profile_id"] = tax["id"] if tax else None
@@ -57,7 +57,7 @@ class PostgresProfiles:
                 )
             row = connection.execute(
                 """
-                UPDATE invoicing.issuer_profiles
+                UPDATE public.issuer_profiles
                 SET data = data || %s, updated_at = clock_timestamp()
                 WHERE account_id = %s
                 RETURNING *
@@ -66,8 +66,7 @@ class PostgresProfiles:
             ).fetchone()
             if row:
                 tax = connection.execute(
-                    "SELECT id FROM invoicing.tax_profiles WHERE issuer_profile_id "
-                    "= %s",
+                    "SELECT id FROM public.tax_profiles WHERE issuer_profile_id = %s",
                     (row["id"],),
                 ).fetchone()
                 row["tax_profile_id"] = tax["id"] if tax else None

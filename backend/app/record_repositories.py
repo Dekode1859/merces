@@ -1,13 +1,13 @@
-"""Local storage adapters for the existing route and invoice-service interfaces."""
+"""Route adapters shared by account-scoped SQLite and Supabase REST stores."""
 
 from base64 import b64decode, b64encode
 from decimal import Decimal
 from uuid import uuid4
 
 from app.assets import normalize_image
-from app.development.storage import now
 from app.errors import ApiError
 from app.invoices.calculations import money
+from app.record_transaction import now
 from app.workspace.rules import tax_profile_data
 from app.workspace.schemas import ClientInput
 
@@ -27,7 +27,7 @@ def flattened(row):
     return {**row["data"], **{k: v for k, v in row.items() if k != "data"}}
 
 
-class LocalProfiles:
+class RecordProfiles:
     def __init__(self, store):
         self.store = store
 
@@ -62,7 +62,7 @@ class LocalProfiles:
         return self.get(account)
 
 
-class LocalWorkspace:
+class RecordWorkspace:
     def __init__(self, store):
         self.store = store
 
@@ -103,7 +103,6 @@ class LocalWorkspace:
                 row.update(data=data, issuer_profile_id=issuer["id"], updated_at=now())
                 tx.put("tax", account, row)
             result = flattened(row)
-            result.pop("account_id", None)
             return result
 
     @staticmethod
@@ -111,32 +110,23 @@ class LocalWorkspace:
         invoices = [
             i for i in tx.records("invoice", account) if i["client_id"] == row["id"]
         ]
-        currencies = []
-        for currency in sorted({i["currency"] for i in invoices}):
-            selected = [i for i in invoices if i["currency"] == currency]
-            currencies.append(
-                {
-                    "currency": currency,
-                    "invoice_count": len(selected),
-                    **{
-                        name: money(
-                            sum(
-                                (
-                                    Decimal(i["grand_total"])
-                                    for i in selected
-                                    if status is None or i["payment_status"] == status
-                                ),
-                                Decimal(0),
-                            )
-                        )
-                        for name, status in (
-                            ("billed_amount", None),
-                            ("paid_amount", "paid"),
-                            ("unpaid_amount", "unpaid"),
-                        )
-                    },
-                }
+        amounts = {
+            name: money(
+                sum(
+                    (
+                        Decimal(i["grand_total"])
+                        for i in invoices
+                        if status is None or i["payment_status"] == status
+                    ),
+                    Decimal(0),
+                )
             )
+            for name, status in (
+                ("billed_amount", None),
+                ("paid_amount", "paid"),
+                ("unpaid_amount", "unpaid"),
+            )
+        }
         return {
             **flattened(row),
             "metrics": {
@@ -144,7 +134,7 @@ class LocalWorkspace:
                 "last_invoice_date": max(
                     (i["issue_date"] for i in invoices), default=None
                 ),
-                "currencies": currencies,
+                **amounts,
             },
         }
 
@@ -240,7 +230,7 @@ class LocalWorkspace:
             }
 
 
-class LocalAssets:
+class RecordAssets:
     def __init__(self, store):
         self.store = store
 

@@ -3,7 +3,6 @@ export const draftInput = (d: Draft): DraftInput => ({
   client_id: d.client_id,
   issue_date: d.issue_date,
   due_date: d.due_date,
-  currency: d.currency,
   notes: d.notes,
   tax: d.tax,
   template_id: d.template_id,

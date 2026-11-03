@@ -5,6 +5,7 @@ import { defineConfig, loadEnv } from "vite";
 export default defineConfig(({ command, mode }) => {
   const env = { ...loadEnv(mode, process.cwd(), ""), ...process.env };
   const development = env.APP_MODE === "development";
+  const localIdentity = development && env.AUTH_MODE !== "oidc";
   if (!["development", "production"].includes(env.APP_MODE ?? "")) {
     throw new Error(
       "APP_MODE must be explicitly set to development or production.",
@@ -20,13 +21,15 @@ export default defineConfig(({ command, mode }) => {
     throw new Error("Production builds require APP_MODE=production.");
   }
   if (
-    development &&
-    ["DEV_DATABASE_PATH", "DEV_ACCOUNT_ID", "DEV_AUTH_SIGNING_KEY"].some(
-      (key) => !env[key],
-    )
+    localIdentity &&
+    [
+      ...(env.DATABASE_BACKEND === "supabase-rest" ? [] : ["DEV_DATABASE_PATH"]),
+      "DEV_ACCOUNT_ID",
+      "DEV_AUTH_SIGNING_KEY",
+    ].some((key) => !env[key])
   ) {
     throw new Error(
-      "Development requires DEV_DATABASE_PATH, DEV_ACCOUNT_ID and DEV_AUTH_SIGNING_KEY.",
+      "Development requires configured storage, DEV_ACCOUNT_ID and DEV_AUTH_SIGNING_KEY.",
     );
   }
   const target = env.MERCES_API_TARGET || "http://127.0.0.1:8000";
@@ -42,7 +45,7 @@ export default defineConfig(({ command, mode }) => {
   return {
     plugins: [
       react(),
-      ...(development
+      ...(localIdentity
         ? [
             {
               name: "local-authentication",
@@ -88,7 +91,10 @@ export default defineConfig(({ command, mode }) => {
           ]
         : []),
     ],
-    define: { "import.meta.env.VITE_APP_MODE": JSON.stringify(env.APP_MODE) },
+    define: {
+      "import.meta.env.VITE_APP_MODE": JSON.stringify(env.APP_MODE),
+      "import.meta.env.VITE_AUTH_MODE": JSON.stringify(localIdentity ? "development" : "oidc"),
+    },
     server: { host: "127.0.0.1", proxy: { "/api": { target } } },
   };
 });

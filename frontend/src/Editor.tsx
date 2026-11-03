@@ -236,8 +236,7 @@ export function Editor({
   }, [dirty]);
   const lines = body.line_items ?? [],
     tax = body.tax ?? { enabled: false },
-    totals = calculate(lines, tax, issuerState),
-    currency = body.currency ?? "INR";
+    totals = calculate(lines, tax, issuerState);
   function line(index: number, patch: Partial<LineInput>) {
     edit({
       line_items: lines.map((l, i) => (i === index ? { ...l, ...patch } : l)),
@@ -342,21 +341,6 @@ export function Editor({
                 value={body.due_date ?? ""}
                 onChange={(e) => edit({ due_date: e.target.value || null })}
               />
-              <label className="field">
-                <span>Currency</span>
-                <select
-                  value={currency}
-                  onChange={(e) =>
-                    edit({ currency: e.target.value as DraftInput["currency"] })
-                  }
-                >
-                  {["INR", "USD", "EUR", "GBP", "AUD", "CAD", "SGD"].map(
-                    (c) => (
-                      <option key={c}>{c}</option>
-                    ),
-                  )}
-                </select>
-              </label>
             </div>
             <details>
               <summary>Invoice-only client details</summary>
@@ -482,7 +466,7 @@ export function Editor({
                       )}
                       <div className="line-amount">
                         <span>Amount</span>
-                        <strong>{money(totals.lines[i], currency)}</strong>
+                        <strong>{money(totals.lines[i])}</strong>
                       </div>
                     </div>
                     <div className="actions line-actions">
@@ -594,11 +578,11 @@ export function Editor({
           <dl>
             <div>
               <dt>Subtotal</dt>
-              <dd>{money(totals.subtotal, currency)}</dd>
+              <dd>{money(totals.subtotal)}</dd>
             </div>
             <div>
               <dt>GST {tax.reverse_charge ? "(reverse charge)" : ""}</dt>
-              <dd>{money(totals.tax, currency)}</dd>
+              <dd>{money(totals.tax)}</dd>
             </div>
             {tax.enabled &&
               issuerState &&
@@ -607,12 +591,12 @@ export function Editor({
                 .map(([name, value]) => (
                   <div key={name}>
                     <dt>{name.toUpperCase()}</dt>
-                    <dd>{money(value, currency)}</dd>
+                    <dd>{money(value)}</dd>
                   </div>
                 ))}
             <div className="total">
               <dt>Amount due</dt>
-              <dd>{money(totals.total, currency)}</dd>
+              <dd>{money(totals.total)}</dd>
             </div>
           </dl>
 
@@ -781,7 +765,7 @@ export function Editor({
                       {l.billing_mode === "hours" ? "hrs" : ""}
                     </td>
                     <td className="numeric">
-                      {money(totals.lines[i], currency)}
+                      {money(totals.lines[i])}
                     </td>
                   </tr>
                 ))}
@@ -789,11 +773,11 @@ export function Editor({
             </table>
           </div>
           <p className="muted">
-            Subtotal {money(totals.subtotal, currency)} · GST{" "}
-            {money(totals.tax, currency)}
+            Subtotal {money(totals.subtotal)} · GST{" "}
+            {money(totals.tax)}
             {tax.reverse_charge ? " (reverse charge)" : ""}
           </p>
-          <div className="review-total">{money(totals.total, currency)}</div>
+          <div className="review-total">{money(totals.total)}</div>
           {body.notes && <p>{body.notes}</p>}
           <p>
             Issued {body.issue_date ?? today()} · {lines.length} service{" "}

@@ -136,7 +136,6 @@ class InvoiceService:
                 raise ApiError(
                     409, "CLIENT_ARCHIVED", "Restore the client before selecting it."
                 )
-            data["currency"] = data["currency"] or settings.currency
             if "issue_date" not in body.model_fields_set:
                 data["issue_date"] = (
                     datetime.now(ZoneInfo(settings.timezone)).date().isoformat()
@@ -171,11 +170,11 @@ class InvoiceService:
             }
             if "tax" in changes:
                 data["tax_from_profile"] = False
-            if data["currency"] is None or data["tax"] is None:
+            if data["tax"] is None:
                 raise ApiError(
                     422,
                     "VALIDATION_ERROR",
-                    "Currency and tax cannot be null on a saved draft.",
+                    "Tax cannot be null on a saved draft.",
                 )
             issuer, _, client = transaction.context(
                 account, data["client_id"], lock=True
@@ -281,11 +280,6 @@ class InvoiceService:
                 tax["place_of_supply"],
                 "Enter the Indian place-of-supply state code.",
             )
-            required(
-                "currency",
-                draft["currency"] == "INR",
-                "The supported domestic GST mode uses INR.",
-            )
             for index, line in enumerate(draft["line_items"]):
                 required(
                     f"line_items.{index}.sac_code",
@@ -324,6 +318,17 @@ class InvoiceService:
         return sha256(encoded.encode()).hexdigest()
 
     def finalize(self, account, draft_id, key, body):
+        # REST commits detect account changes after reading context. Rebuild the
+        # command only when the database confirms this attempt wrote nothing.
+        # Never retry ambiguous network errors or stale user-supplied revisions.
+        for attempt in range(8):
+            try:
+                return self._finalize(account, draft_id, key, body)
+            except ApiError as error:
+                if error.code != "CONCURRENT_ACCOUNT_CHANGE" or attempt == 7:
+                    raise
+
+    def _finalize(self, account, draft_id, key, body):
         fingerprint = self.fingerprint(
             "finalize", draft_id, body.model_dump(mode="json")
         )
@@ -361,7 +366,6 @@ class InvoiceService:
                 **{
                     name: draft[name]
                     for name in (
-                        "currency",
                         "issue_date",
                         "due_date",
                         "notes",
@@ -509,7 +513,6 @@ class InvoiceService:
                 due_date=today + (previous_due - previous_issue)
                 if previous_due
                 else None,
-                currency=invoice["currency"],
                 notes=invoice["notes"],
                 tax=invoice["tax"],
                 template_id=invoice["template_id"],
@@ -566,40 +569,30 @@ class InvoiceService:
             today = datetime.now(ZoneInfo(settings.timezone)).date()
             end = scope.to_date or today
             start = scope.from_date or end.replace(day=1)
-            filters = InvoiceQuery.model_validate(
-                {"from": start, "to": end, "currency": scope.currency}
-            )
+            filters = InvoiceQuery.model_validate({"from": start, "to": end})
             self.validate_range(filters)
             rows = transaction.report_rows(account, filters)
-        buckets = {}
-        for row in rows:
-            bucket = buckets.setdefault(
-                row["currency"],
-                {
-                    "currency": row["currency"],
-                    "invoice_count": 0,
-                    "billed_amount": Decimal(0),
-                    "paid_amount": Decimal(0),
-                    "unpaid_amount": Decimal(0),
-                },
-            )
-            bucket["invoice_count"] += 1
-            bucket["billed_amount"] += row["grand_total"]
-            bucket[f"{row['payment_status']}_amount"] += row["grand_total"]
         return {
             "from": start,
             "to": end,
             "invoice_count": len(rows),
             "clients_served": len({row["client_id"] for row in rows}),
             "services_billed": sum(row["services"] for row in rows),
-            "currencies": [
-                {
-                    **bucket,
-                    **{
-                        name: money(bucket[name])
-                        for name in ("billed_amount", "paid_amount", "unpaid_amount")
-                    },
-                }
-                for _, bucket in sorted(buckets.items())
-            ],
+            **{
+                name: money(
+                    sum(
+                        (
+                            row["grand_total"]
+                            for row in rows
+                            if status is None or row["payment_status"] == status
+                        ),
+                        Decimal(0),
+                    )
+                )
+                for name, status in (
+                    ("billed_amount", None),
+                    ("paid_amount", "paid"),
+                    ("unpaid_amount", "unpaid"),
+                )
+            },
         }

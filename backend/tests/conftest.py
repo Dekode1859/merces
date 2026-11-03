@@ -1,6 +1,9 @@
 import json
 import os
+import socket
+import subprocess
 import threading
+import time
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -13,6 +16,63 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from psycopg import sql
 from psycopg.conninfo import make_conninfo
+
+
+def pytest_addoption(parser):
+    parser.addoption(
+        "--data-backend", choices=("postgresql", "rest"), default="postgresql"
+    )
+
+
+@pytest.fixture
+def rest_gateway(database_url):
+    """Real PostgREST process against the disposable PostgreSQL database, no mocks."""
+    import httpx2
+
+    binary = os.environ.get("TEST_POSTGREST_BINARY")
+    if not binary or not Path(binary).is_file():
+        pytest.fail("Set TEST_POSTGREST_BINARY to a native PostgREST executable.")
+    with psycopg.connect(database_url) as connection:
+        role = connection.execute("SELECT current_user").fetchone()[0]
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+    signing_key = "postgrest-isolated-test-signing-key-48-bytes-long"
+    environment = {
+        **os.environ,
+        "PGRST_DB_URI": str(database_url),
+        "PGRST_DB_SCHEMAS": "public",
+        "PGRST_DB_ANON_ROLE": "",
+        "PGRST_JWT_SECRET": signing_key,
+        "PGRST_SERVER_PORT": str(port),
+        "PGRST_SERVER_HOST": "127.0.0.1",
+        "PGRST_LOG_LEVEL": "crit",
+        # Exercise pagination against a smaller cap than the adapter requests.
+        "PGRST_DB_MAX_ROWS": "2",
+    }
+    process = subprocess.Popen(
+        [binary], env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+    )
+    url = f"http://127.0.0.1:{port}"
+    try:
+        deadline = time.monotonic() + 10
+        while True:
+            if process.poll() is not None or time.monotonic() > deadline:
+                pytest.fail("Local PostgREST did not start.")
+            try:
+                httpx2.get(url + "/", timeout=1)
+                break
+            except httpx2.TransportError:
+                time.sleep(0.05)
+        secret = jwt.encode(
+            {"role": role, "exp": datetime.now(UTC) + timedelta(hours=1)},
+            signing_key,
+            algorithm="HS256",
+        )
+        yield url, secret
+    finally:
+        process.terminate()
+        process.wait(timeout=10)
 
 
 @pytest.fixture(scope="session")
@@ -85,17 +145,45 @@ def database_url(request):
         with psycopg.connect(
             admin_url, autocommit=True, connect_timeout=5
         ) as connection:
+            # PostgREST has exited, but its PostgreSQL sessions (or an autovacuum
+            # worker) can briefly remain. A CREATEDB test role cannot terminate a
+            # superuser maintenance worker. Allow normal cleanup before FORCE.
+            deadline = time.monotonic() + 5
+            while (
+                connection.execute(
+                    "SELECT 1 FROM pg_stat_activity WHERE datname = %s LIMIT 1", (name,)
+                ).fetchone()
+                and time.monotonic() < deadline
+            ):
+                time.sleep(0.05)
             connection.execute(
                 sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(name))
             )
 
 
 @pytest.fixture
-def profile_api(database_url, identity_provider):
+def profile_api(database_url, identity_provider, request):
     from app.main import create_app
 
     url, token = identity_provider
-    app = create_app(database_url=database_url, supabase_url=url)
+    if request.config.getoption("--data-backend") == "rest":
+        from app.auth import SupabaseIdentityVerifier
+        from app.runtime import Runtime
+
+        gateway, key = request.getfixturevalue("rest_gateway")
+        app = create_app(
+            runtime=Runtime(
+                "production",
+                supabase_url=gateway,
+                database_backend="supabase-rest",
+                supabase_secret_key=key,
+            )
+        )
+        # Native PostgREST has no Supabase /rest/v1 gateway prefix.
+        app.state.accounts.store.api.url = gateway + "/"
+        app.state.identity_verifier = SupabaseIdentityVerifier(url)
+    else:
+        app = create_app(database_url=database_url, supabase_url=url)
     return app, token
 
 
@@ -105,21 +193,34 @@ def fail_invoice_storage(database_url):
     def inject_failure():
         with psycopg.connect(database_url) as connection:
             connection.execute("""
-                CREATE FUNCTION invoicing.test_storage_failure() RETURNS trigger
+                CREATE FUNCTION public.test_storage_failure() RETURNS trigger
                 LANGUAGE plpgsql AS $$ BEGIN
                     RAISE EXCEPTION 'Injected transient persistence failure'
                         USING ERRCODE = '40001';
                 END $$;
-                CREATE TRIGGER test_storage_failure BEFORE INSERT ON invoicing.invoices
-                FOR EACH ROW EXECUTE FUNCTION invoicing.test_storage_failure();
+                CREATE TRIGGER test_storage_failure BEFORE INSERT ON public.invoices
+                FOR EACH ROW EXECUTE FUNCTION public.test_storage_failure();
             """)
         try:
             yield
         finally:
             with psycopg.connect(database_url) as connection:
                 connection.execute(
-                    "DROP TRIGGER test_storage_failure ON invoicing.invoices; "
-                    "DROP FUNCTION invoicing.test_storage_failure();"
+                    "DROP TRIGGER test_storage_failure ON public.invoices; "
+                    "DROP FUNCTION public.test_storage_failure();"
                 )
 
     return inject_failure
+
+
+@pytest.fixture
+def rest_store(request):
+    if request.config.getoption("--data-backend") != "rest":
+        pytest.skip("Requires --data-backend rest and TEST_POSTGREST_BINARY.")
+    url, key = request.getfixturevalue("rest_gateway")
+    from app.supabase_rest import RestStore
+
+    store = RestStore(url, key)
+    store.api.url = url + "/"
+    yield store
+    store.api.close()

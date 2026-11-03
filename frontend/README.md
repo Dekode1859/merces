@@ -1,5 +1,10 @@
 # merces web workspace
 
+For the hosted Supabase database and two independent development account sessions,
+see [Supabase setup and verification](../backend/SUPABASE.md). The launcher supports
+`--account primary --port 5173` and `--account secondary --port 5174`; database
+credentials stay on the backend.
+
 The frontend uses the same V1 endpoints and invoice service in both environments. Runtime mode chooses the authentication and storage adapters. It never chooses an account from request input.
 
 ## Local development
@@ -25,7 +30,9 @@ Open http://127.0.0.1:5173. The launcher starts the API and Vite on loopback. St
 
 ## Authentication and ownership
 
-Login/sign-up and OTP can advance with blank inputs in development. This affects form enforcement and guest/workspace navigation only.
+Login/sign-up and OTP can advance with blank inputs only with fake development
+authentication. `AUTH_MODE=oidc` uses hosted Casdoor login and backend sessions.
+See [OIDC setup](../backend/AUTHENTICATION.md).
 
 Vite authenticates to the local identity issuer with a server-only service credential. The issuer signs short-lived user JWTs for the configured development subject. Vite obtains a fresh session before expiry and attaches its bearer token to every API request, including image and PDF requests. The browser receives neither the service credential nor a stored signing key. Explicitly supplied bearer tokens are preserved and verified rather than overwritten. The development gateway rejects cross-origin requests before adding its credentials.
 
@@ -35,7 +42,9 @@ SQLite transactions preserve revision checks, numbering, idempotency, immutable 
 
 ## Production
 
-Set `APP_MODE=production`, `DATABASE_URL` and `SUPABASE_URL` on the API. Production rejects nonempty `DEV_*` variables. The local issuer is not registered and local storage is not selected. Missing or invalid mode/configuration fails startup with an explicit error; there is no fallback database/account.
+Configure the API from `backend/.env.example`, including OIDC settings and
+Supabase REST credentials. Production rejects `DEV_*` settings. Invalid
+configuration fails startup. Proxy `/api` to FastAPI at the frontend origin.
 
 For a frontend production build:
 
@@ -44,7 +53,10 @@ $env:APP_MODE='production'
 npm run build
 ```
 
-Production builds reject development mode and `DEV_*` configuration. No local token resolver is installed in production. The hosted frontend authentication/session integration is still separate work; production sign-in fails closed until connected. `VITE_API_BASE_URL` selects a separately hosted API origin.
+Production builds reject development mode and `DEV_*` settings. Hosted login,
+session restoration, CSRF-protected writes and revoking logout are implemented.
+Provider tokens stay on the backend. `VITE_API_BASE_URL` selects an API origin;
+a same-origin `/api` proxy is recommended.
 
 ## Verification
 

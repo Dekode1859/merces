@@ -2,7 +2,7 @@ from fastapi.testclient import TestClient
 from test_finalization import new_draft, setup_billing
 
 
-def test_invoice_history_and_summaries_use_independent_filters_and_currency_groups(
+def test_invoice_history_and_summaries_use_independent_filters(
     profile_api,
 ):
     application, token = profile_api
@@ -10,8 +10,8 @@ def test_invoice_history_and_summaries_use_independent_filters_and_currency_grou
     with TestClient(application) as client:
         _, _, customer = setup_billing(client, headers)
         issued = []
-        for index, currency in enumerate(("INR", "USD")):
-            draft = new_draft(client, headers, customer, currency=currency)
+        for index in range(2):
+            draft = new_draft(client, headers, customer)
             response = client.post(
                 f"/api/v1/drafts/{draft['id']}/finalize",
                 headers={**headers, "Idempotency-Key": f"issue-{index}"},
@@ -30,16 +30,16 @@ def test_invoice_history_and_summaries_use_independent_filters_and_currency_grou
             params={"payment_status": "unpaid", "page_size": 1},
         ).json()
         assert invoices["total"] == 1
-        assert invoices["items"][0]["currency"] == "USD"
+        assert invoices["items"][0]["id"] == issued[1]["id"]
         scope = {"from": "2026-04-01", "to": "2026-04-30"}
         summary = client.get("/api/v1/dashboard/summary", headers=headers, params=scope)
         assert summary.status_code == 200, summary.text
         assert summary.json()["invoice_count"] == 2
         assert summary.json()["clients_served"] == 1
         assert summary.json()["services_billed"] == 2
-        buckets = {item["currency"]: item for item in summary.json()["currencies"]}
-        assert buckets["INR"]["paid_amount"] == "1500.15"
-        assert buckets["USD"]["unpaid_amount"] == "1500.15"
+        assert summary.json()["paid_amount"] == "1500.15"
+        assert summary.json()["unpaid_amount"] == "1500.15"
+        assert summary.json()["billed_amount"] == "3000.30"
         history = client.get(
             f"/api/v1/clients/{customer['id']}/invoices", headers=headers
         ).json()

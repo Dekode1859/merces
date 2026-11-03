@@ -121,7 +121,6 @@ class Walkthrough:
             invoice["issuer_snapshot"]["name"],
             invoice["client_snapshot"]["name"],
             invoice["grand_total"],
-            invoice["currency"],
             invoice["issue_date"],
         ):
             self.check(value in text, f"PDF contains saved fact: {value}")
@@ -541,16 +540,9 @@ class Walkthrough:
                 summary["invoice_count"] == 1, "Summary counts saved invoice once"
             )
             self.check(
-                summary["currencies"]
-                == [
-                    {
-                        "currency": invoice["currency"],
-                        "invoice_count": 1,
-                        "billed_amount": invoice["grand_total"],
-                        "paid_amount": invoice["grand_total"],
-                        "unpaid_amount": "0.00",
-                    }
-                ],
+                summary["billed_amount"] == invoice["grand_total"]
+                and summary["paid_amount"] == invoice["grand_total"]
+                and summary["unpaid_amount"] == "0.00",
                 "Summary uses saved amounts and current payment state",
             )
         self.check(
@@ -774,7 +766,7 @@ class Walkthrough:
             customer = self.request(
                 "POST", "/clients", 201, json=self.dataset["client"]
             )
-            for currency, rate in (("INR", "100"), ("USD", "42.50")):
+            for index, rate in enumerate(("100", "42.50")):
                 draft = self.request(
                     "POST",
                     "/drafts",
@@ -782,7 +774,6 @@ class Walkthrough:
                     json={
                         "client_id": customer["id"],
                         "issue_date": "2026-04-01",
-                        "currency": currency,
                         "line_items": [
                             {
                                 "description": "Currency check",
@@ -797,7 +788,7 @@ class Walkthrough:
                     f"/drafts/{draft['id']}/finalize",
                     201,
                     json={"expected_revision": draft["revision"]},
-                    headers={"Idempotency-Key": currency},
+                    headers={"Idempotency-Key": f"summary-{index}"},
                 )
             summary = self.request(
                 "GET",
@@ -805,24 +796,10 @@ class Walkthrough:
                 params={"from": "2026-04-01", "to": "2026-04-30"},
             )
             self.check(
-                summary["currencies"]
-                == [
-                    {
-                        "currency": "INR",
-                        "invoice_count": 1,
-                        "billed_amount": "100.00",
-                        "paid_amount": "0.00",
-                        "unpaid_amount": "100.00",
-                    },
-                    {
-                        "currency": "USD",
-                        "invoice_count": 1,
-                        "billed_amount": "42.50",
-                        "paid_amount": "0.00",
-                        "unpaid_amount": "42.50",
-                    },
-                ],
-                "Same-account summary keeps currencies in separate buckets",
+                summary["billed_amount"] == "142.50"
+                and summary["unpaid_amount"] == "142.50"
+                and summary["paid_amount"] == "0.00",
+                "INR summary combines saved amounts correctly",
             )
         except Exception as error:
             self.results.append(

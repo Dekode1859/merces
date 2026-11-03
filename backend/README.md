@@ -12,39 +12,39 @@ uv run --env-file .env.development.local python -m workflows.frontend
 
 This uses a persistent SQLite file and a local signed-token issuer. Every protected route still requires a valid bearer token; Vite obtains and renews it server-side using the issuer's service credential. Existing service validation and account filtering remain active. No PostgreSQL or hosted auth account is needed for this development mode. See [the frontend guide](../frontend/README.md).
 
-Production requires explicit `APP_MODE=production`, `DATABASE_URL` and `SUPABASE_URL`, rejects `DEV_*` settings, and never selects local storage/authentication. Missing mode or required configuration prevents startup rather than creating defaults.
+## Supabase REST / provider integration
 
-## PostgreSQL / provider integration
+Use [the Supabase integration guide](SUPABASE.md) for environment setup, the
+public-schema table inventory, two permanent development accounts, live HTTP
+verification, access controls and atomic transaction semantics. No Supabase SDK
+is used. All runtime data operations go through the REST Data API; `DATABASE_URL`
+is needed only by the explicit migration command.
 
-Prerequisites: Python 3.13, uv, PostgreSQL 16+, and a Supabase Auth project for real-user sessions. From backend/:
+Production requires `APP_MODE=production`, `DATABASE_BACKEND=supabase-rest`,
+`SUPABASE_URL` and a server-only `SUPABASE_SECRET_KEY`. Remove all `DEV_*` settings.
+The existing direct PostgreSQL adapter remains available with
+`DATABASE_BACKEND=postgresql` for local regression testing and existing consumers.
+There is no automatic fallback between database backends.
 
-~~~powershell
-uv sync --locked
-Copy-Item .env.example .env
-# Configure DATABASE_URL, SUPABASE_URL and ALLOWED_ORIGINS.
-uv run --env-file .env python -m app.migrate
-uv run uvicorn app.main:app --reload --env-file .env --host 127.0.0.1 --port 8000
-~~~
-
-Start with an empty development database. Migrations apply transactionally, record checksums in a private schema, and do nothing on a second run. Never edit applied migrations. If you previously applied SQL manually using the earlier scaffold instructions, apply only the missing migration manually to that database: the runner expects its own history. Do not run development commands against production data.
-
-The migration role needs DDL privileges; the runtime role needs access to the private invoicing schema. Tables are not exposed through Supabase's table API. Use TLS for hosted PostgreSQL and HTTPS for the hosted API.
+Configure the OIDC settings in `.env.example` too. The [Casdoor/OIDC guide](AUTHENTICATION.md)
+covers hosted login, backend code exchange, revocable sessions, CSRF and logout.
+Explicit fake development mode retains its local signed-token issuer.
 
 - Interactive requests: http://127.0.0.1:8000/docs
 - Live contract: http://127.0.0.1:8000/openapi.json
-- Contract export: [openapi.json](openapi.json); regenerate with uv run python -m app.export_openapi.
-- Liveness: GET /api/health on a configured application. It is public and does not certify database/auth readiness.
-
-SUPABASE_URL is the project origin. Configure asymmetric Auth signing keys (RS256/ES256). The API verifies signatures through JWKS, exact issuer, authenticated audience/role, expiry and UUID subject. Signup, signin, credentials and refresh remain Supabase responsibilities. No custom session issuer exists. Provider subjects map to distinct stable internal account UUIDs.
+- Contract export: [openapi.json](openapi.json); regenerate with `uv run python -m app.export_openapi`.
+- Liveness: `GET /api/health` does not certify database/auth readiness.
 
 ## Operations
 
-All operations below use /api/v1 and require Authorization: Bearer followed by a user access token.
+All operations below use `/api/v1` and require the authenticated session cookie.
+Mutations also require the session CSRF header and trusted Origin. Explicit fake
+development mode uses its local bearer-token gateway instead.
 
 | Resource | Operations |
 | --- | --- |
 | /me | GET; PATCH display name. Account/settings are provisioned on first authenticated access. |
-| /settings | GET; PATCH locale, currency, timezone, formatting, template and preference metadata. |
+| /settings | GET; PATCH locale, timezone, formatting, template and preference metadata. |
 | /issuer-profile | GET; PUT create/replace; PATCH selected fields. One per account. |
 | /tax-profile | GET; PUT create/replace; PATCH. Requires an issuer profile. |
 | /clients | POST; GET filtered/paginated list with metrics. |
@@ -61,13 +61,13 @@ All operations below use /api/v1 and require Authorization: Bearer followed by a
 | /invoices/{id}/mark-unpaid | POST; clears paid date. |
 | /invoices/{id}/create-draft | POST with Idempotency-Key; 201 {draft_id}. |
 | /invoices/{id}/pdf | GET on-demand PDF from historical invoice data. |
-| /invoices/summary and /dashboard/summary | GET independent date-scoped totals/counts grouped by currency. |
+| /invoices/summary and /dashboard/summary | GET independent date-scoped totals/counts in INR. |
 | /assets | POST raw PNG/JPEG bytes with purpose=logo or signature; returns owned metadata. |
 | /assets/{id} | GET image; DELETE only if unused by a profile or issued invoice. |
 
 The asset endpoints support the documented branding fields. Set Content-Type to image/png or image/jpeg, not multipart/form-data. Limits: 5 MiB and 4096 pixels per side. Images are re-encoded to remove metadata/animation. Remote image URLs and SVG are not accepted. Historical image references remain protected after current branding changes.
 
-Client lists support status, search, sort, page and page_size. Invoice lists/history support from, to, payment_status, client_id, currency, search, sort and pagination. Inspect OpenAPI for allowed sort values and bounds.
+Client lists support status, search, sort, page and page_size. Invoice lists/history support from, to, payment_status, client_id, search, sort and pagination. Inspect OpenAPI for allowed sort values and bounds.
 
 ## Write semantics and workflow rules
 
@@ -94,7 +94,7 @@ Copying an invoice creates an independent draft with historical reusable values 
 
 Quantities, rates and money are decimal strings; floats are rejected. Quantity supports 9 integer/6 fractional digits; unit rate supports 12 integer/4 fractional digits. Lines round half up to two decimals; subtotal sums rounded lines. Invoice-wide tax rounds once. Same-state domestic GST splits CGST/SGST, with SGST receiving the rounding remainder; another state uses IGST. Reverse-charge tax is disclosed but excluded from the amount payable to the issuer.
 
-The initial two-decimal currencies are INR, USD, EUR, GBP, AUD, CAD and SGD. No currency conversion or mixed-currency total is produced. Summary dates filter invoice issue date, while paid/unpaid reflects current user-recorded state. Summaries default to month-to-date in the account timezone; invoice lists default to all dates. Services billed means line count, not a service catalog.
+All amounts use INR with two decimal places. Currency selection and foreign tax modes are not supported. Summary dates filter invoice issue date, while paid/unpaid reflects current user-recorded state. Summaries default to month-to-date in the account timezone; invoice lists default to all dates. Services billed means line count, not a service catalog.
 
 Unregistered invoices and a bounded domestic GST data/calculation mode are implemented. Enabled GST requires registered issuer particulars/GSTIN, rate, Indian addresses, place of supply and line SAC. PAN/GSTIN are format-checked, not government-verified. This is not a tax-compliance certification. E-invoicing/IRN, export/SEZ subtypes, cess, statutory void/correction and other detailed compliance policies remain outside the accepted baseline and need separate decisions before relying on those use cases.
 
@@ -149,7 +149,7 @@ uv run python -m app.export_openapi
 
 The current local test instance uses Ubuntu WSL PostgreSQL. Restart it with wsl -d Ubuntu -u root -- pg_ctlcluster 16 main start and keep a WSL terminal open while Windows tests run. If the IP changes, update .env.test using wsl -d Ubuntu -- hostname -I.
 
-Tests use genuine SQL constraints/transactions/locks. Only the external identity issuer is substituted, through a local JWKS server and real signatures; production verification, mapping and logic run normally. Tests cover concurrent saves/issuance, forced storage failure after numbering, rollback/retry, ownership across all routes, snapshots, monetary examples, currency-separated reporting, images and multi-page PDFs. The entire workflow also runs through a real Uvicorn HTTP socket. See [the workflow guide](workflows/README.md); coverage percentages are not acceptance evidence.
+Tests use genuine SQL constraints/transactions/locks. Only the external identity issuer is substituted, through a local JWKS server and real signatures; production verification, mapping and logic run normally. Tests cover concurrent saves/issuance, forced storage failure after numbering, rollback/retry, ownership across all routes, snapshots, monetary examples, INR reporting, images and multi-page PDFs. The entire workflow also runs through a real Uvicorn HTTP socket. See [the workflow guide](workflows/README.md); coverage percentages are not acceptance evidence.
 
 ## Deployment
 

@@ -75,11 +75,6 @@
       "registered": true,
       "draft": {"tax": {"enabled": true, "rate": "18", "place_of_supply": "07", "reverse_charge": true}, "line_items": [{"description": "Reverse-charge service", "quantity_value": "1", "unit_rate": "100", "sac_code": "998311"}]},
       "expected": {"subtotal": "100.00", "tax_total": "18.00", "grand_total": "100.00"}
-    },
-    {
-      "id": "foreign-currency", "purpose": "Separate currency buckets, never convert or combine currencies",
-      "draft": {"currency": "USD", "line_items": [{"description": "Remote consultation", "quantity_value": "1", "unit_rate": "42.50"}]},
-      "expected": {"subtotal": "42.50", "tax_total": "0.00", "grand_total": "42.50"}
     }
   ]
 }

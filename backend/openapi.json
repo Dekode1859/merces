@@ -5,6 +5,81 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/auth/login": {
+      "get": {
+        "tags": [
+          "authentication"
+        ],
+        "summary": "Login",
+        "operationId": "login_api_auth_login_get",
+        "responses": {
+          "307": {
+            "description": "Successful Response"
+          }
+        }
+      }
+    },
+    "/api/auth/callback": {
+      "get": {
+        "tags": [
+          "authentication"
+        ],
+        "summary": "Callback",
+        "operationId": "callback_api_auth_callback_get",
+        "responses": {
+          "307": {
+            "description": "Successful Response"
+          }
+        }
+      }
+    },
+    "/api/auth/session": {
+      "get": {
+        "tags": [
+          "authentication"
+        ],
+        "summary": "Session",
+        "operationId": "session_api_auth_session_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/logout": {
+      "post": {
+        "tags": [
+          "authentication"
+        ],
+        "summary": "Logout",
+        "operationId": "logout_api_auth_logout_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        }
+      }
+    },
+    "/api/auth/logout-all": {
+      "post": {
+        "tags": [
+          "authentication"
+        ],
+        "summary": "Logout All",
+        "operationId": "logout_all_api_auth_logout_all_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        }
+      }
+    },
     "/api/v1/assets": {
       "post": {
         "tags": [
@@ -14,7 +89,7 @@
         "operationId": "upload_asset_api_v1_assets_post",
         "security": [
           {
-            "HTTPBearer": []
+            "CookieSession": []
           }
         ],
         "parameters": [
@@ -43,6 +118,22 @@
               ],
               "type": "string",
               "title": "Content-Type"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -156,7 +247,7 @@
         "operationId": "get_asset_api_v1_assets__asset_id__get",
         "security": [
           {
-            "HTTPBearer": []
+            "CookieSession": []
           }
         ],
         "parameters": [
@@ -269,7 +360,7 @@
         "operationId": "delete_asset_api_v1_assets__asset_id__delete",
         "security": [
           {
-            "HTTPBearer": []
+            "CookieSession": []
           }
         ],
         "parameters": [
@@ -281,6 +372,22 @@
               "type": "string",
               "format": "uuid",
               "title": "Asset Id"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -432,7 +539,7 @@
         },
         "security": [
           {
-            "HTTPBearer": []
+            "CookieSession": []
           }
         ]
       }
@@ -446,7 +553,7 @@
         "operationId": "list_clients_api_v1_clients_get",
         "security": [
           {
-            "HTTPBearer": []
+            "CookieSession": []
           }
         ],
         "parameters": [
@@ -587,7 +694,7 @@
         "operationId": "create_client_api_v1_clients_post",
         "security": [
           {
-            "HTTPBearer": []
+            "CookieSession": []
           }
         ],
         "requestBody": {
@@ -661,7 +768,25 @@
             },
             "description": "Service Unavailable"
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
       }
     },
     "/api/v1/clients/{client_id}": {
@@ -673,7 +798,7 @@
         "operationId": "get_client_api_v1_clients__client_id__get",
         "security": [
           {
-            "HTTPBearer": []
+            "CookieSession": []
           }
         ],
         "parameters": [
@@ -759,7 +884,7 @@
         "operationId": "patch_client_api_v1_clients__client_id__patch",
         "security": [
           {
-            "HTTPBearer": []
+            "CookieSession": []
           }
         ],
         "parameters": [
@@ -771,6 +896,22 @@
               "type": "string",
               "format": "uuid",
               "title": "Client Id"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -855,7 +996,7 @@
         "operationId": "delete_client_api_v1_clients__client_id__delete",
         "security": [
           {
-            "HTTPBearer": []
+            "CookieSession": []
           }
         ],
         "parameters": [
@@ -867,6 +1008,22 @@
               "type": "string",
               "format": "uuid",
               "title": "Client Id"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -936,7 +1093,7 @@
         "operationId": "archive_client_api_v1_clients__client_id__archive_post",
         "security": [
           {
-            "HTTPBearer": []
+            "CookieSession": []
           }
         ],
         "parameters": [
@@ -948,6 +1105,22 @@
               "type": "string",
               "format": "uuid",
               "title": "Client Id"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -1024,7 +1197,7 @@
         "operationId": "restore_client_api_v1_clients__client_id__restore_post",
         "security": [
           {
-            "HTTPBearer": []
+            "CookieSession": []
           }
         ],
         "parameters": [
@@ -1036,6 +1209,22 @@
               "type": "string",
               "format": "uuid",
               "title": "Client Id"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -1174,7 +1363,7 @@
         },
         "security": [
           {
-            "HTTPBearer": []
+            "CookieSession": []
           }
         ]
       },
@@ -1258,7 +1447,25 @@
         },
         "security": [
           {
-            "HTTPBearer": []
+            "CookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
           }
         ]
       }
@@ -1334,7 +1541,7 @@
         },
         "security": [
           {
-            "HTTPBearer": []
+            "CookieSession": []
           }
         ]
       },
@@ -1418,7 +1625,25 @@
         },
         "security": [
           {
-            "HTTPBearer": []
+            "CookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
           }
         ]
       }
@@ -1494,7 +1719,7 @@
         },
         "security": [
           {
-            "HTTPBearer": []
+            "CookieSession": []
           }
         ]
       },
@@ -1578,7 +1803,25 @@
         },
         "security": [
           {
-            "HTTPBearer": []
+            "CookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
           }
         ]
       },
@@ -1662,7 +1905,25 @@
         },
         "security": [
           {
-            "HTTPBearer": []
+            "CookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
           }
         ]
       }
@@ -1676,7 +1937,7 @@
         "operationId": "invoice_summary_api_v1_invoices_summary_get",
         "security": [
           {
-            "HTTPBearer": []
+            "CookieSession": []
           }
         ],
         "parameters": [
@@ -1712,31 +1973,6 @@
                 }
               ],
               "title": "To"
-            }
-          },
-          {
-            "name": "currency",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "enum": [
-                    "INR",
-                    "USD",
-                    "EUR",
-                    "GBP",
-                    "AUD",
-                    "CAD",
-                    "SGD"
-                  ],
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Currency"
             }
           }
         ],
@@ -1823,7 +2059,7 @@
         "operationId": "dashboard_summary_api_v1_dashboard_summary_get",
         "security": [
           {
-            "HTTPBearer": []
+            "CookieSession": []
           }
         ],
         "parameters": [
@@ -1859,31 +2095,6 @@
                 }
               ],
               "title": "To"
-            }
-          },
-          {
-            "name": "currency",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "enum": [
-                    "INR",
-                    "USD",
-                    "EUR",
-                    "GBP",
-                    "AUD",
-                    "CAD",
-                    "SGD"
-                  ],
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Currency"
             }
           }
         ],
@@ -1970,7 +2181,7 @@
         "operationId": "list_invoices_api_v1_invoices_get",
         "security": [
           {
-            "HTTPBearer": []
+            "CookieSession": []
           }
         ],
         "parameters": [
@@ -2043,31 +2254,6 @@
                 }
               ],
               "title": "Client Id"
-            }
-          },
-          {
-            "name": "currency",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "enum": [
-                    "INR",
-                    "USD",
-                    "EUR",
-                    "GBP",
-                    "AUD",
-                    "CAD",
-                    "SGD"
-                  ],
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Currency"
             }
           },
           {
@@ -2207,7 +2393,7 @@
         "operationId": "client_history_api_v1_clients__client_id__invoices_get",
         "security": [
           {
-            "HTTPBearer": []
+            "CookieSession": []
           }
         ],
         "parameters": [
@@ -2290,31 +2476,6 @@
                 }
               ],
               "title": "Client Id"
-            }
-          },
-          {
-            "name": "currency",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "enum": [
-                    "INR",
-                    "USD",
-                    "EUR",
-                    "GBP",
-                    "AUD",
-                    "CAD",
-                    "SGD"
-                  ],
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Currency"
             }
           },
           {
@@ -2454,7 +2615,7 @@
         "operationId": "create_draft_api_v1_drafts_post",
         "security": [
           {
-            "HTTPBearer": []
+            "CookieSession": []
           }
         ],
         "requestBody": {
@@ -2538,7 +2699,25 @@
             },
             "description": "Service Unavailable"
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
       },
       "get": {
         "tags": [
@@ -2548,7 +2727,7 @@
         "operationId": "list_drafts_api_v1_drafts_get",
         "security": [
           {
-            "HTTPBearer": []
+            "CookieSession": []
           }
         ],
         "parameters": [
@@ -2659,7 +2838,7 @@
         "operationId": "get_draft_api_v1_drafts__draft_id__get",
         "security": [
           {
-            "HTTPBearer": []
+            "CookieSession": []
           }
         ],
         "parameters": [
@@ -2755,7 +2934,7 @@
         "operationId": "patch_draft_api_v1_drafts__draft_id__patch",
         "security": [
           {
-            "HTTPBearer": []
+            "CookieSession": []
           }
         ],
         "parameters": [
@@ -2767,6 +2946,22 @@
               "type": "string",
               "format": "uuid",
               "title": "Draft Id"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -2861,7 +3056,7 @@
         "operationId": "delete_draft_api_v1_drafts__draft_id__delete",
         "security": [
           {
-            "HTTPBearer": []
+            "CookieSession": []
           }
         ],
         "parameters": [
@@ -2873,6 +3068,22 @@
               "type": "string",
               "format": "uuid",
               "title": "Draft Id"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -2952,7 +3163,7 @@
         "operationId": "finalize_draft_api_v1_drafts__draft_id__finalize_post",
         "security": [
           {
-            "HTTPBearer": []
+            "CookieSession": []
           }
         ],
         "parameters": [
@@ -2976,6 +3187,22 @@
               "maxLength": 200,
               "pattern": "^\\S+$",
               "title": "Idempotency-Key"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -3072,7 +3299,7 @@
         "operationId": "get_invoice_api_v1_invoices__invoice_id__get",
         "security": [
           {
-            "HTTPBearer": []
+            "CookieSession": []
           }
         ],
         "parameters": [
@@ -3170,7 +3397,7 @@
         "operationId": "export_pdf_api_v1_invoices__invoice_id__pdf_get",
         "security": [
           {
-            "HTTPBearer": []
+            "CookieSession": []
           }
         ],
         "parameters": [
@@ -3287,7 +3514,7 @@
         "operationId": "mark_paid_api_v1_invoices__invoice_id__mark_paid_post",
         "security": [
           {
-            "HTTPBearer": []
+            "CookieSession": []
           }
         ],
         "parameters": [
@@ -3299,6 +3526,22 @@
               "type": "string",
               "format": "uuid",
               "title": "Invoice Id"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -3395,7 +3638,7 @@
         "operationId": "mark_unpaid_api_v1_invoices__invoice_id__mark_unpaid_post",
         "security": [
           {
-            "HTTPBearer": []
+            "CookieSession": []
           }
         ],
         "parameters": [
@@ -3407,6 +3650,22 @@
               "type": "string",
               "format": "uuid",
               "title": "Invoice Id"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -3493,7 +3752,7 @@
         "operationId": "create_from_invoice_api_v1_invoices__invoice_id__create_draft_post",
         "security": [
           {
-            "HTTPBearer": []
+            "CookieSession": []
           }
         ],
         "parameters": [
@@ -3517,6 +3776,22 @@
               "maxLength": 200,
               "pattern": "^\\S+$",
               "title": "Idempotency-Key"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -3681,7 +3956,7 @@
         },
         "security": [
           {
-            "HTTPBearer": []
+            "CookieSession": []
           }
         ]
       },
@@ -3756,7 +4031,25 @@
         },
         "security": [
           {
-            "HTTPBearer": []
+            "CookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
           }
         ]
       },
@@ -3841,7 +4134,25 @@
         },
         "security": [
           {
-            "HTTPBearer": []
+            "CookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
           }
         ]
       }
@@ -4239,6 +4550,21 @@
       },
       "ClientMetrics": {
         "properties": {
+          "billed_amount": {
+            "type": "string",
+            "title": "Billed Amount",
+            "default": "0.00"
+          },
+          "paid_amount": {
+            "type": "string",
+            "title": "Paid Amount",
+            "default": "0.00"
+          },
+          "unpaid_amount": {
+            "type": "string",
+            "title": "Unpaid Amount",
+            "default": "0.00"
+          },
           "invoice_count": {
             "type": "integer",
             "title": "Invoice Count",
@@ -4255,13 +4581,6 @@
               }
             ],
             "title": "Last Invoice Date"
-          },
-          "currencies": {
-            "items": {
-              "$ref": "#/components/schemas/MoneyBucket"
-            },
-            "type": "array",
-            "title": "Currencies"
           }
         },
         "additionalProperties": false,
@@ -4529,19 +4848,6 @@
             ],
             "title": "Due Date"
           },
-          "currency": {
-            "type": "string",
-            "enum": [
-              "INR",
-              "USD",
-              "EUR",
-              "GBP",
-              "AUD",
-              "CAD",
-              "SGD"
-            ],
-            "title": "Currency"
-          },
           "notes": {
             "anyOf": [
               {
@@ -4661,7 +4967,6 @@
           "tax_total",
           "grand_total",
           "tax_components",
-          "currency",
           "tax",
           "line_items",
           "id",
@@ -4728,26 +5033,6 @@
               }
             ],
             "title": "Due Date"
-          },
-          "currency": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "INR",
-                  "USD",
-                  "EUR",
-                  "GBP",
-                  "AUD",
-                  "CAD",
-                  "SGD"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Currency"
           },
           "notes": {
             "anyOf": [
@@ -4874,20 +5159,6 @@
               }
             ],
             "title": "Due Date"
-          },
-          "currency": {
-            "type": "string",
-            "enum": [
-              "INR",
-              "USD",
-              "EUR",
-              "GBP",
-              "AUD",
-              "CAD",
-              "SGD"
-            ],
-            "title": "Currency",
-            "default": "INR"
           },
           "notes": {
             "anyOf": [
@@ -5129,19 +5400,6 @@
             "type": "string",
             "title": "Financial Year"
           },
-          "currency": {
-            "type": "string",
-            "enum": [
-              "INR",
-              "USD",
-              "EUR",
-              "GBP",
-              "AUD",
-              "CAD",
-              "SGD"
-            ],
-            "title": "Currency"
-          },
           "issue_date": {
             "type": "string",
             "format": "date",
@@ -5244,7 +5502,6 @@
           "invoice_number",
           "invoice_number_display",
           "financial_year",
-          "currency",
           "issue_date",
           "due_date",
           "notes",
@@ -5739,26 +5996,8 @@
         "type": "object",
         "title": "LineInput"
       },
-      "MoneyBucket": {
+      "MoneySummary": {
         "properties": {
-          "currency": {
-            "type": "string",
-            "enum": [
-              "INR",
-              "USD",
-              "EUR",
-              "GBP",
-              "AUD",
-              "CAD",
-              "SGD"
-            ],
-            "title": "Currency"
-          },
-          "invoice_count": {
-            "type": "integer",
-            "title": "Invoice Count",
-            "default": 0
-          },
           "billed_amount": {
             "type": "string",
             "title": "Billed Amount",
@@ -5773,17 +6012,7 @@
             "type": "string",
             "title": "Unpaid Amount",
             "default": "0.00"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "currency"
-        ],
-        "title": "MoneyBucket"
-      },
-      "MoneySummary": {
-        "properties": {
+          },
           "from": {
             "type": "string",
             "format": "date",
@@ -5793,13 +6022,6 @@
             "type": "string",
             "format": "date",
             "title": "To"
-          },
-          "currencies": {
-            "items": {
-              "$ref": "#/components/schemas/MoneyBucket"
-            },
-            "type": "array",
-            "title": "Currencies"
           },
           "invoice_count": {
             "type": "integer",
@@ -5819,7 +6041,6 @@
         "required": [
           "from",
           "to",
-          "currencies",
           "invoice_count",
           "clients_served",
           "services_billed"
@@ -6023,20 +6244,6 @@
             "title": "Locale",
             "default": "en-IN"
           },
-          "currency": {
-            "type": "string",
-            "enum": [
-              "INR",
-              "USD",
-              "EUR",
-              "GBP",
-              "AUD",
-              "CAD",
-              "SGD"
-            ],
-            "title": "Currency",
-            "default": "INR"
-          },
           "date_format": {
             "type": "string",
             "enum": [
@@ -6104,20 +6311,6 @@
             "pattern": "^[a-z]{2}-[A-Z]{2}$",
             "title": "Locale",
             "default": "en-IN"
-          },
-          "currency": {
-            "type": "string",
-            "enum": [
-              "INR",
-              "USD",
-              "EUR",
-              "GBP",
-              "AUD",
-              "CAD",
-              "SGD"
-            ],
-            "title": "Currency",
-            "default": "INR"
           },
           "date_format": {
             "type": "string",
@@ -6251,6 +6444,11 @@
           "gst": {
             "$ref": "#/components/schemas/GST"
           },
+          "account_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Account Id"
+          },
           "id": {
             "type": "string",
             "format": "uuid",
@@ -6275,6 +6473,7 @@
         "additionalProperties": false,
         "type": "object",
         "required": [
+          "account_id",
           "id",
           "issuer_profile_id",
           "created_at",
@@ -6358,9 +6557,11 @@
       }
     },
     "securitySchemes": {
-      "HTTPBearer": {
-        "type": "http",
-        "scheme": "bearer"
+      "CookieSession": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Host-merces-session",
+        "description": "Opaque backend session from OIDC login."
       }
     }
   }

@@ -54,12 +54,11 @@ into 90 ordered lines; all other requests are ordinary API payloads.
 | Historical invoice | INR 500.00 | 0.00 | 500.00 | FY 2024-25; later issuer/client/tax/payment profile edits preserve JSON and PDF facts |
 | Interstate GST | INR 100.00 | 18.00 | 118.00 | IGST rather than CGST/SGST |
 | Reverse charge | INR 100.00 | 18.00 disclosed | 100.00 | Tax excluded from supplier payable |
-| Foreign currency | USD 42.50 | 0.00 | 42.50 | Separate currency, no conversion |
 
 The additional contract scenario verifies unauthenticated rejection on every
 published business operation, forbidden caller-owned totals/account IDs, decimal
 and calendar-date validation, invalid date ranges, asset access/deletion, and an
-account containing both INR and USD invoices with separate summary buckets.
+account with multiple INR invoices and independently checked summed amounts.
 
 ## Order of an invoice exercise
 
@@ -139,3 +138,10 @@ public HTTP operations against SQLite and a signed local JWT issuer. This explic
 test option creates/removes an isolated temporary file; it never uses the interactive
 development workspace or a production database. The evidence identifies the selected
 storage/auth environment. PostgreSQL checks above remain independent integration evidence.
+# OIDC browser workflow
+
+For the hosted Casdoor preview, use `.env.oidc.example` and follow
+[authentication setup](../AUTHENTICATION.md). For isolated browser tests, run
+`uv run python -m workflows.oidc_browser` and target port 5187 with
+`MERCES_OIDC_TEST=1`. Its loopback identity provider is test-only and never used
+by the application deployment.

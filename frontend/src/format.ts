@@ -9,13 +9,12 @@ export const today = (timezone = "Asia/Kolkata") =>
   }).format(new Date());
 export const money = (
   value: string | number,
-  currency = "INR",
   locale = "en-IN",
 ) => {
   const [integer, fraction = ""] = String(value).split(".");
   return new Intl.NumberFormat(locale, {
     style: "currency",
-    currency,
+    currency: "INR",
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })
@@ -56,8 +55,7 @@ export function useFormats() {
   const preferences = useContext(WorkspacePreferences);
   return {
     today: () => today(preferences.timezone),
-    money: (value: string | number, currency = "INR") =>
-      money(value, currency, preferences.locale),
+    money: (value: string | number) => money(value, preferences.locale),
     dateText: (date?: string | null) => dateText(date, preferences.date_format),
     scopeQuery: (scope: string) => scopeQuery(scope, preferences.timezone),
   };

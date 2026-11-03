@@ -1,0 +1,296 @@
+from datetime import UTC, datetime, timedelta
+from urllib.parse import parse_qs, urlsplit
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.main import create_app
+from app.oidc import digest
+from app.oidc_config import OidcConfig
+from app.runtime import Runtime
+from workflows.oidc_provider import CLIENT_ID, CLIENT_SECRET, oidc_provider
+
+ORIGIN = "http://127.0.0.1:9009"
+
+
+@pytest.fixture
+def oidc_api(tmp_path):
+    with oidc_provider() as provider:
+        config = OidcConfig(
+            provider.url,
+            CLIENT_ID,
+            CLIENT_SECRET,
+            ORIGIN + "/api/auth/callback",
+            ORIGIN,
+            secure=False,
+        )
+        provider.redirects.add(config.redirect_uri)
+        runtime = Runtime(
+            "development",
+            local_path=tmp_path / "oidc.sqlite3",
+            auth_mode="oidc",
+            oidc=config,
+        )
+        app = create_app(runtime=runtime)
+        yield app, provider, runtime
+
+
+def login(client, provider):
+    start = client.get("/api/auth/login", follow_redirects=False)
+    assert start.status_code == 303, start.text
+    query = {
+        k: v[0] for k, v in parse_qs(urlsplit(start.headers["location"]).query).items()
+    }
+    assert query["code_challenge_method"] == "S256"
+    assert query["nonce"] and query["state"]
+    callback = provider.authorize(query)
+    result = client.get(callback, follow_redirects=False)
+    return result, callback
+
+
+def csrf(client):
+    info = client.get("/api/auth/session").json()
+    assert info["authenticated"]
+    return {"Origin": ORIGIN, "X-CSRF-Token": info["csrf_token"]}
+
+
+def test_login_restore_logout_and_replay(oidc_api):
+    app, provider, runtime = oidc_api
+    with TestClient(app, base_url=ORIGIN) as client:
+        assert client.get("/api/auth/session").json() == {"authenticated": False}
+        assert client.get("/api/v1/me").status_code == 401
+        response, callback = login(client, provider)
+        assert response.headers["location"] == ORIGIN + "/#/home"
+        cookie = response.headers["set-cookie"]
+        assert "HttpOnly" in cookie and "SameSite=lax" in cookie
+        assert "id_token" not in cookie and "access_token" not in cookie
+        assert response.headers["cache-control"] == "private, no-store"
+        account = client.get("/api/v1/me").json()
+        assert account["email"] == "alice@example.com"
+        assert account["id"] != provider.subject
+        headers = csrf(client)
+        created = client.post(
+            "/api/v1/clients", headers=headers, json={"display_name": "Alice private"}
+        )
+        assert created.status_code == 201, created.text
+        # State and the authorization code cannot be replayed.
+        assert (
+            "auth_error=INVALID_LOGIN"
+            in client.get(callback, follow_redirects=False).headers["location"]
+        )
+        cookie_value = client.cookies.get("merces-session")
+        with app.state.accounts.store.connect() as c:
+            stored = c.execute("SELECT session_hash FROM auth_sessions").fetchone()[0]
+            assert stored == digest(cookie_value) and cookie_value not in stored
+        # A new API instance restores the durable session without any provider call.
+        with TestClient(create_app(runtime=runtime), base_url=ORIGIN) as restored:
+            restored.cookies.set("merces-session", cookie_value)
+            assert restored.get("/api/v1/me").json()["id"] == account["id"]
+            assert (
+                restored.post("/api/auth/logout", headers=csrf(restored)).status_code
+                == 204
+            )
+        assert client.get("/api/v1/me").status_code == 401
+
+
+@pytest.mark.parametrize(
+    "claims",
+    [
+        {"iss": "https://wrong.example"},
+        {"aud": "other-client"},
+        {"exp": 1},
+        {"iat": 9999999999},
+        {"nonce": "wrong"},
+        {"sub": ""},
+        {"email_verified": False},
+        {"email_verified": "true"},
+        {"aud": [CLIENT_ID, "other"], "azp": "other"},
+        {"at_hash": "wrong"},
+    ],
+)
+def test_invalid_identity_claims_never_create_session(oidc_api, claims):
+    app, provider, _ = oidc_api
+    provider.overrides = claims
+    with TestClient(app, base_url=ORIGIN) as client:
+        response, _ = login(client, provider)
+        assert "/#/login?auth_error=" in response.headers["location"]
+        assert client.get("/api/auth/session").json()["authenticated"] is False
+        assert client.get("/api/v1/me").status_code == 401
+
+
+def test_wrong_browser_state_and_missing_state_fail(oidc_api):
+    app, provider, _ = oidc_api
+    with (
+        TestClient(app, base_url=ORIGIN) as victim,
+        TestClient(app, base_url=ORIGIN) as other,
+    ):
+        start = victim.get("/api/auth/login", follow_redirects=False)
+        query = {
+            k: v[0]
+            for k, v in parse_qs(urlsplit(start.headers["location"]).query).items()
+        }
+        callback = provider.authorize(query)
+        assert (
+            "INVALID_LOGIN"
+            in other.get(callback, follow_redirects=False).headers["location"]
+        )
+        # The attack did not consume the legitimate browser's flow.
+        assert (
+            victim.get(callback, follow_redirects=False)
+            .headers["location"]
+            .endswith("/#/home")
+        )
+        assert (
+            "INVALID_LOGIN"
+            in victim.get("/api/auth/callback?code=x", follow_redirects=False).headers[
+                "location"
+            ]
+        )
+
+
+def test_csrf_origin_and_raw_tokens_cannot_bypass_session(oidc_api):
+    app, provider, _ = oidc_api
+    with TestClient(app, base_url=ORIGIN) as client:
+        login(client, provider)
+        valid = csrf(client)
+        for headers in (
+            {},
+            {"Origin": ORIGIN},
+            {**valid, "Origin": "https://attacker.example"},
+            {**valid, "X-CSRF-Token": "wrong"},
+        ):
+            assert (
+                client.patch(
+                    "/api/v1/me", headers=headers, json={"display_name": "attack"}
+                ).status_code
+                == 403
+            )
+        assert (
+            client.patch(
+                "/api/v1/me", headers=valid, json={"display_name": "Alice"}
+            ).status_code
+            == 200
+        )
+        assert (
+            client.get(
+                "/api/v1/me", headers={"Authorization": "Bearer any-raw-token"}
+            ).status_code
+            == 401
+        )
+        assert (
+            client.post(
+                "/api/auth/logout", headers={"Origin": "https://attacker.example"}
+            ).status_code
+            == 403
+        )
+        assert client.get("/api/v1/me").status_code == 200
+
+
+def test_two_accounts_email_change_and_key_rotation(oidc_api):
+    app, provider, _ = oidc_api
+    with TestClient(app, base_url=ORIGIN) as a, TestClient(app, base_url=ORIGIN) as b:
+        login(a, provider)
+        first = a.get("/api/v1/me").json()["id"]
+        customer = a.post(
+            "/api/v1/clients", headers=csrf(a), json={"display_name": "Only Alice"}
+        ).json()
+        provider.rotate()
+        provider.subject, provider.email = "opaque/bob", "bob@example.com"
+        response, _ = login(b, provider)
+        assert response.headers["location"].endswith("/#/home"), response.headers
+        second = b.get("/api/v1/me").json()["id"]
+        assert first != second
+        path = f"/api/v1/clients/{customer['id']}"
+        assert b.get(path).status_code == 404
+        assert b.delete(path, headers=csrf(b)).status_code == 404
+        assert b.get("/api/v1/clients").json()["total"] == 0
+        provider.subject, provider.email = "opaque/alice", "new-alice@example.com"
+        login(a, provider)
+        assert a.get("/api/v1/me").json()["id"] == first
+        assert a.get(path).status_code == 200
+
+
+def test_expiry_and_logout_all_are_immediate(oidc_api):
+    app, provider, _ = oidc_api
+    with TestClient(app, base_url=ORIGIN) as a, TestClient(app, base_url=ORIGIN) as b:
+        login(a, provider)
+        login(b, provider)
+        assert a.post("/api/auth/logout-all", headers=csrf(a)).status_code == 204
+        assert b.get("/api/v1/me").status_code == 401
+        login(b, provider)
+        with app.state.accounts.store.connect() as c:
+            c.execute(
+                "UPDATE auth_sessions SET expires_at=?",
+                ((datetime.now(UTC) - timedelta(seconds=1)).isoformat(),),
+            )
+        assert b.get("/api/v1/me").status_code == 401
+
+
+def test_oidc_runtime_is_explicit_and_production_refuses_dev_identity():
+    with pytest.raises(RuntimeError, match="Production requires OIDC"):
+        Runtime.environment({"APP_MODE": "production", "AUTH_MODE": "development"})
+    with pytest.raises(RuntimeError, match="OIDC authentication requires"):
+        Runtime.environment(
+            {"APP_MODE": "production", "DATABASE_URL": "postgresql://configured"}
+        )
+
+
+def test_oidc_sessions_over_real_postgrest(rest_gateway):
+    url, key = rest_gateway
+    with oidc_provider() as provider:
+        config = OidcConfig(
+            provider.url,
+            CLIENT_ID,
+            CLIENT_SECRET,
+            ORIGIN + "/api/auth/callback",
+            ORIGIN,
+            secure=False,
+        )
+        provider.redirects.add(config.redirect_uri)
+        runtime = Runtime(
+            "development",
+            database_backend="supabase-rest",
+            supabase_url="https://test.supabase.co",
+            supabase_secret_key=key,
+            auth_mode="oidc",
+            oidc=config,
+        )
+        app = create_app(runtime=runtime)
+        app.state.accounts.store.api.url = url + "/"
+        with (
+            TestClient(app, base_url=ORIGIN) as a,
+            TestClient(app, base_url=ORIGIN) as b,
+        ):
+            response, _ = login(a, provider)
+            assert response.headers["location"].endswith("/#/home"), response.headers
+            original = a.get("/api/v1/me").json()["id"]
+            customer = a.post(
+                "/api/v1/clients",
+                headers=csrf(a),
+                json={"display_name": "REST Alice only"},
+            )
+            assert customer.status_code == 201, customer.text
+            path = "/api/v1/clients/" + customer.json()["id"]
+            assert a.get(path).status_code == 200
+            provider.subject, provider.email = "opaque/bob", "bob@example.com"
+            login(b, provider)
+            assert b.get("/api/v1/me").json()["id"] != original
+            assert b.get(path).status_code == 404
+            assert b.delete(path, headers=csrf(b)).status_code == 404
+            assert a.get(path).status_code == 200
+            old_cookie = a.cookies.get("merces-session")
+            assert a.post("/api/auth/logout", headers=csrf(a)).status_code == 204
+            a.cookies.set("merces-session", old_cookie)
+            # The warmed private response cannot bypass durable revocation.
+            assert a.get(path).status_code == 401
+            assert b.get("/api/v1/me").status_code == 200
+
+
+def test_openapi_documents_cookie_auth_and_csrf(oidc_api):
+    app, _, _ = oidc_api
+    schema = app.openapi()
+    assert schema["components"]["securitySchemes"]["CookieSession"]["in"] == "cookie"
+    assert "HTTPBearer" not in schema["components"]["securitySchemes"]
+    mutation = schema["paths"]["/api/v1/me"]["patch"]
+    assert mutation["security"] == [{"CookieSession": []}]
+    assert {p["name"] for p in mutation["parameters"]} >= {"Origin", "X-CSRF-Token"}

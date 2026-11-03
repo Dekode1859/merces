@@ -1,7 +1,8 @@
 // This flag bypasses only the visual auth flow. It never grants API authorization.
 export const DEVELOPMENT_MODE =
   import.meta.env?.DEV === true &&
-  import.meta.env.VITE_APP_MODE === "development";
+  import.meta.env.VITE_APP_MODE === "development" &&
+  import.meta.env.VITE_AUTH_MODE !== "oidc";
 export function validateAuth(
   email: string,
   password: string,

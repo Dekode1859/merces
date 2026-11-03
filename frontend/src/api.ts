@@ -17,6 +17,8 @@ import type {
   ClientSummary,
   DraftPage,
 } from "./contracts";
+import { privateCache } from "./private-cache";
+import { sessionFetch } from "./session";
 
 const base = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 export class ApiError extends Error {
@@ -38,9 +40,19 @@ async function request<T>(
   body?: unknown,
   key?: string,
 ): Promise<T> {
+  if (method === "GET") return privateCache.load(path, () => fetchRequest<T>(path));
+  const session = privateCache.sessionVersion;
+  privateCache.invalidate();
+  try {
+    return await fetchRequest<T>(path, method, body, key);
+  } finally {
+    if (session === privateCache.sessionVersion) privateCache.invalidate();
+  }
+}
+async function fetchRequest<T>(path: string, method = "GET", body?: unknown, key?: string): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`${base}/api/v1${path}`, {
+    response = await sessionFetch(`${base}/api/v1${path}`, {
       method,
       headers: {
         ...(body === undefined ? {} : { "Content-Type": "application/json" }),
@@ -72,7 +84,9 @@ export function query(values: Record<string, string | number | undefined>) {
   return `?${params}`;
 }
 export const api = {
-  me: () => request<Account>("/me"),
+  me: (fresh = false) => fresh
+    ? privateCache.load("/me", () => fetchRequest<Account>("/me"), false)
+    : request<Account>("/me"),
   account: (display_name: string) =>
     request<Account>("/me", "PATCH", { display_name }),
   clients: (q = "") => request<ClientPage>(`/clients${q}`),
@@ -137,7 +151,8 @@ export const api = {
     request<Settings>("/settings", "PATCH", body),
 };
 export async function asset(file: File, purpose: string): Promise<string> {
-  const response = await fetch(`${base}/api/v1/assets?purpose=${purpose}`, {
+  privateCache.invalidate();
+  const response = await sessionFetch(`${base}/api/v1/assets?purpose=${purpose}`, {
     method: "POST",
     headers: { "Content-Type": file.type },
     body: file,
@@ -157,7 +172,7 @@ export async function exportPdf(
   invoice: Invoice,
   action: "download" | "share" | "print",
 ) {
-  const response = await fetch(`${base}/api/v1/invoices/${invoice.id}/pdf`, {
+  const response = await sessionFetch(`${base}/api/v1/invoices/${invoice.id}/pdf`, {
     signal: AbortSignal.timeout(30000),
   });
   if (!response.ok) {

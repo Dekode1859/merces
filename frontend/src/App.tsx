@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
+import { privateCache } from "./private-cache";
+import { OIDC_MODE, resetSession, sessionInfo, signOut } from "./session";
 import type { Client, Draft, Invoice, SettingsPatch } from "./contracts";
 import { Auth, Landing } from "./Auth";
 import { Editor } from "./Editor";
@@ -15,17 +17,22 @@ import { ErrorNotice, NavigationIcon } from "./ui";
 import { WorkspacePreferences } from "./preferences";
 
 function path() {
-  return location.hash.slice(1) || "/";
+  return location.hash.slice(1).split("?")[0] || "/";
 }
 function App() {
   const [route, setRoute] = useState(path),
     [signedIn, setSignedIn] = useState(
-      () => sessionStorage.getItem("merces-session") === "active",
+      () => !OIDC_MODE && sessionStorage.getItem("merces-session") === "active",
     ),
+    [authReady, setAuthReady] = useState(!OIDC_MODE),
+    [authAttempt, setAuthAttempt] = useState(0),
+    [authBusy, setAuthBusy] = useState(false),
+    [authError, setAuthError] = useState<unknown>(),
+    [logoutFailed, setLogoutFailed] = useState(false),
     [name, setName] = useState(""),
+    [accountId, setAccountId] = useState<string | null>(null),
     [preferences, setPreferences] = useState<SettingsPatch>({
       locale: "en-IN",
-      currency: "INR",
       date_format: "DD/MM/YYYY",
       timezone: "Asia/Kolkata",
     }),
@@ -37,10 +44,61 @@ function App() {
     [clientForm, setClientForm] = useState<Client | "new" | null>(null),
     [working, setWorking] = useState(false);
   const dirty = useRef(false),
-    activeRoute = useRef(route);
+    activeRoute = useRef(route),
+    activeAccount = useRef<string | null>(null);
   function navigate(next: string) {
     location.hash = next;
   }
+  function endSession() {
+    resetSession();
+    privateCache.reset();
+    sessionStorage.removeItem("merces-session");
+    dirty.current = false;
+    setSignedIn(false);
+    setAuthReady(true);
+    setAccountId(null);
+    activeAccount.current = null;
+    setName("");
+    setPreferences({ locale: "en-IN", date_format: "DD/MM/YYYY", timezone: "Asia/Kolkata" });
+    setDraft(null);
+    setPreview(null);
+    setPayment(null);
+    setClientForm(null);
+    setError(null);
+    setAuthError(null);
+    navigate("/");
+  }
+  async function logout() {
+    if (!OIDC_MODE) { endSession(); return; }
+    setAuthBusy(true);
+    try {
+      await signOut();
+      endSession();
+      setLogoutFailed(false);
+    } catch (e) {
+      endSession();
+      setAuthError(e);
+      setLogoutFailed(true);
+      navigate("/login");
+    } finally { setAuthBusy(false); }
+  }
+  useEffect(() => {
+    if (!OIDC_MODE) return;
+    let active = true;
+    sessionInfo().then((session) => {
+      if (!active) return;
+      setSignedIn(session.authenticated);
+      setAuthReady(true);
+      setAuthError(null);
+    }).catch((e) => {
+      if (active) { setAuthError(e); setAuthReady(true); }
+    });
+    return () => { active = false; };
+  }, [authAttempt]);
+  useEffect(() => {
+    window.addEventListener("merces-session-ended", endSession);
+    return () => window.removeEventListener("merces-session-ended", endSession);
+  }, []);
   useEffect(() => {
     const change = () => {
       const next = path();
@@ -61,6 +119,7 @@ function App() {
     return () => window.removeEventListener("hashchange", change);
   }, []);
   useEffect(() => {
+    if (!authReady) return;
     if (
       !signedIn &&
       route !== "/" &&
@@ -69,19 +128,29 @@ function App() {
       navigate("/login");
     if (signedIn && ["/", "/login", "/signup", "/otp"].includes(route))
       navigate("/home");
-  }, [signedIn, route]);
+  }, [signedIn, route, authReady]);
   useEffect(() => {
-    if (signedIn)
-      api
-        .me()
-        .then((a) => setName(a.display_name ?? ""))
-        .catch(setError);
+    if (!signedIn) return;
+    let active = true;
+    api.me(true).then(async (a) => {
+      if (!active) return;
+      privateCache.bind(a.id);
+      if (a.id !== activeAccount.current) {
+        setDraft(null);
+        setPreview(null);
+        setPayment(null);
+        setClientForm(null);
+      }
+      activeAccount.current = a.id;
+      setName(a.display_name ?? "");
+      setAccountId(a.id);
+      const settings = await api.settings();
+      if (active) setPreferences(settings);
+    }).catch((e) => { if (active) setError(e); });
+    return () => { active = false; };
   }, [signedIn, epoch]);
   useEffect(() => {
-    if (signedIn) api.settings().then(setPreferences).catch(setError);
-  }, [signedIn, epoch]);
-  useEffect(() => {
-    if (!signedIn || !route.startsWith("/draft/")) return;
+    if (!signedIn || !accountId || !route.startsWith("/draft/")) return;
     let active = true;
     Promise.resolve()
       .then(() => {
@@ -103,7 +172,7 @@ function App() {
     return () => {
       active = false;
     };
-  }, [signedIn, route]);
+  }, [signedIn, route, accountId]);
   async function create(clientId?: string) {
     setWorking(true);
     setError(null);
@@ -129,29 +198,40 @@ function App() {
     navigate(`/draft/${d.id}`);
   }
   const refresh = () => setEpoch((e) => e + 1);
+  if (!authReady) return <p className="loading" role="status">Checking your sign-in…</p>;
   if (!signedIn) {
     if (route === "/login" || route === "/signup" || route === "/otp")
       return (
+        <>
+        <ErrorNotice error={authError ?? error} retry={() => logoutFailed ? void logout() : setAuthAttempt((v) => v + 1)} />
         <Auth
           key={route}
           mode={route.slice(1) as "login" | "signup" | "otp"}
           navigate={navigate}
           complete={() => {
+            privateCache.reset();
             sessionStorage.setItem("merces-session", "active");
             setSignedIn(true);
             navigate("/home");
           }}
         />
+        </>
       );
     return <Landing />;
   }
+  if (!accountId) return (
+    <>
+      <p className="loading" role="status">Loading workspace…</p>
+      <ErrorNotice error={error} retry={refresh} />
+    </>
+  );
   const section = ["/", "/login", "/signup", "/otp"].includes(route)
       ? "home"
       : route.split("/")[1],
     clientId = route.startsWith("/clients/") ? route.split("/")[2] : null;
   return (
     <WorkspacePreferences value={preferences}>
-      <div className="app-shell">
+      <div className="app-shell" key={accountId}>
         <aside className="sidebar">
           <a className="brand" href="#/home">
             <span className="brand-mark" aria-hidden="true">
@@ -202,18 +282,14 @@ function App() {
               <button
                 className="icon-button"
                 aria-label="Log out"
+                disabled={authBusy}
                 onClick={() => {
                   if (
                     dirty.current &&
                     !window.confirm("Log out with unsaved changes?")
                   )
                     return;
-                  dirty.current = false;
-                  sessionStorage.removeItem("merces-session");
-                  setSignedIn(false);
-                  setPreview(null);
-                  setPayment(null);
-                  navigate("/");
+                  void logout();
                 }}
               >
                 ↪

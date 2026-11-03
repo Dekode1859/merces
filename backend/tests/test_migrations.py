@@ -18,7 +18,7 @@ def test_clean_database_can_be_migrated_and_second_run_is_a_noop(
         command, env=environment, capture_output=True, text=True, timeout=20
     )
     assert first.returncode == 0, first.stderr
-    assert "Applied 2 migration(s)" in first.stdout
+    assert "Applied 5 migration(s)" in first.stdout
     second = subprocess.run(
         command, env=environment, capture_output=True, text=True, timeout=20
     )

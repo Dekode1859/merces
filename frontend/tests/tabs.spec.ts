@@ -25,7 +25,6 @@ async function fixture(request: APIRequestContext) {
   const client = await created.json();
   const data = {
     client_id: client.id,
-    currency: "INR",
     line_items: [
       {
         description: "Switching regression service",

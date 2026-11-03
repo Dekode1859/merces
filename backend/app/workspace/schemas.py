@@ -15,7 +15,6 @@ from pydantic import (
 
 from app.profiles.schemas import BillingAddress, Contact, InputModel, Text
 
-Currency = Literal["INR", "USD", "EUR", "GBP", "AUD", "CAD", "SGD"]
 Rate = Annotated[str, Field(pattern=r"^(?:100(?:\.0{1,4})?|\d{1,2}(?:\.\d{1,4})?)$")]
 GSTIN = Annotated[
     str, Field(pattern=r"^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$")
@@ -64,7 +63,6 @@ class Preferences(InputModel):
 
 class SettingsPatch(InputModel):
     locale: Annotated[str, Field(pattern=r"^[a-z]{2}-[A-Z]{2}$")] = "en-IN"
-    currency: Currency = "INR"
     date_format: Literal["DD/MM/YYYY", "MM/DD/YYYY", "YYYY-MM-DD"] = "DD/MM/YYYY"
     timezone: Annotated[str, Field(min_length=1, max_length=100)] = "Asia/Kolkata"
     default_invoice_template_id: Literal["standard-v1"] = "standard-v1"
@@ -107,6 +105,7 @@ class TaxProfilePatch(TaxProfileInput):
 
 
 class TaxProfile(TaxProfileInput):
+    account_id: UUID
     id: UUID
     issuer_profile_id: UUID
     created_at: datetime
@@ -122,18 +121,15 @@ class ClientTaxInfo(InputModel):
     gstin: GSTIN | None = None
 
 
-class MoneyBucket(InputModel):
-    currency: Currency
-    invoice_count: int = 0
+class MoneyTotals(InputModel):
     billed_amount: str = "0.00"
     paid_amount: str = "0.00"
     unpaid_amount: str = "0.00"
 
 
-class ClientMetrics(InputModel):
+class ClientMetrics(MoneyTotals):
     invoice_count: int = 0
     last_invoice_date: date | None = None
-    currencies: list[MoneyBucket] = Field(default_factory=list)
 
 
 class ClientInput(InputModel):

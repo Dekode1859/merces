@@ -3,13 +3,17 @@ from contextlib import asynccontextmanager
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.openapi.utils import get_openapi
 from starlette.exceptions import HTTPException
+from starlette.routing import Match
 
 from app.assets import AssetRepository, asset_router
-from app.auth import SupabaseIdentityVerifier, current_account
+from app.auth import SupabaseIdentityVerifier, bearer, current_account
+from app.cache import TTLCache
 from app.database import PostgresDatabase
 from app.errors import (
     ApiError,
@@ -46,35 +50,86 @@ def create_app(
                 configuration_error = str(error)
                 runtime = Runtime("unconfigured")
 
+    rest_store = None
+
     @asynccontextmanager
     async def lifespan(application):
         if configuration_error:
             raise RuntimeError(configuration_error)
-        yield
+        if rest_store:
+            rest_store.api.open()
+        try:
+            yield
+        finally:
+            if rest_store:
+                rest_store.api.close()
 
     application = FastAPI(title="merces API", version="0.1.0", lifespan=lifespan)
     application.state.configuration_error = configuration_error
     application.add_exception_handler(ApiError, api_error_handler)
     application.add_exception_handler(RequestValidationError, validation_error_handler)
     application.add_exception_handler(HTTPException, http_error_handler)
-    if runtime.mode == "development":
-        from app.development.identity import DevelopmentIdentityProvider
-        from app.development.repositories import (
-            LocalAssets,
-            LocalProfiles,
-            LocalWorkspace,
+    if runtime.mode == "development" or runtime.database_backend == "supabase-rest":
+        from app.record_repositories import (
+            RecordAssets,
+            RecordProfiles,
+            RecordWorkspace,
         )
-        from app.development.storage import LocalStore
 
-        if not runtime.local_path or not runtime.subject or not runtime.signing_key:
+        if runtime.database_backend == "supabase-rest":
+            from app.supabase_rest import RestStore
+
+            if not runtime.supabase_url or not runtime.supabase_secret_key:
+                raise RuntimeError("Supabase REST requires project URL and secret key.")
+            store = RestStore(runtime.supabase_url, runtime.supabase_secret_key)
+            rest_store = store
+        else:
+            from app.development.storage import LocalStore
+
+            if not runtime.local_path:
+                raise RuntimeError(
+                    "Development requires explicit storage configuration."
+                )
+            store = LocalStore(runtime.local_path)
+        profiles: Profiles = RecordProfiles(store)
+        accounts = RecordWorkspace(store)
+        assets = RecordAssets(store)
+        invoices = store
+    else:
+        database = PostgresDatabase(runtime.database_url)
+        profiles = PostgresProfiles(database)
+        accounts = WorkspaceRepository(database)
+        assets = AssetRepository(database)
+        invoices = InvoiceRepository(database)
+
+    application.state.session_auth = None
+    if runtime.auth_mode == "oidc":
+        from app.oidc import OidcService
+        from app.session_store import (
+            PostgresSessionStore,
+            RpcSessionStore,
+            SqliteSessionStore,
+        )
+
+        if runtime.oidc is None:
+            raise RuntimeError("OIDC configuration is required.")
+        if rest_store:
+            sessions = RpcSessionStore(rest_store.api.rpc)
+        elif runtime.local_path:
+            sessions = SqliteSessionStore(store)
+        else:
+            sessions = PostgresSessionStore(database)
+        session_auth = OidcService(runtime.oidc, sessions, accounts)
+        application.state.session_auth = session_auth
+        application.include_router(session_auth.router())
+        verifier = None
+    elif runtime.mode == "development":
+        from app.development.identity import DevelopmentIdentityProvider
+
+        if not runtime.subject or not runtime.signing_key:
             raise RuntimeError(
                 "Development requires explicit storage and identity configuration."
             )
-        store = LocalStore(runtime.local_path)
-        profiles: Profiles = LocalProfiles(store)
-        accounts = LocalWorkspace(store)
-        assets = LocalAssets(store)
-        invoices = store
         verifier = DevelopmentIdentityProvider(runtime.signing_key, runtime.subject)
         application.include_router(verifier.router())
     else:
@@ -82,28 +137,82 @@ def create_app(
             raise RuntimeError(
                 "Production refuses development storage and identity configuration."
             )
-        database = PostgresDatabase(runtime.database_url)
-        profiles = PostgresProfiles(database)
-        accounts = WorkspaceRepository(database)
-        assets = AssetRepository(database)
-        invoices = InvoiceRepository(database)
         verifier = SupabaseIdentityVerifier(runtime.supabase_url)
     application.state.accounts = accounts
     application.state.identity_verifier = verifier
     application.include_router(asset_router(assets))
     application.include_router(workspace_router(accounts))
     application.include_router(invoice_router(InvoiceService(invoices)))
+    responses = TTLCache()
+
+    @application.middleware("http")
+    async def private_data(request: Request, call_next):
+        if not request.url.path.startswith("/api/v1/"):
+            return await call_next(request)
+        if not any(
+            route.matches(request.scope)[0] == Match.FULL
+            for route in application.routes
+        ):
+            response = await call_next(request)
+            response.headers["Cache-Control"] = "private, no-store"
+            return response
+        try:
+            credentials = await bearer(request)
+            account = await run_in_threadpool(current_account, request, credentials)
+            cacheable = (
+                rest_store is not None
+                and request.method == "GET"
+                and not request.url.path.startswith("/api/v1/assets/")
+                and not request.url.path.endswith("/pdf")
+            )
+            key = None
+            if cacheable:
+                # One cheap revision read replaces the full repository read on a
+                # hit. Another worker's committed writes invalidate these keys too.
+                revision = await run_in_threadpool(rest_store.revision, account)
+                key = (account, revision, request.url.path, request.url.query)
+                cached = responses.get(key)
+                if cached is not None:
+                    body, headers = cached
+                    return Response(body, headers=headers)
+            response = await call_next(request)
+            response.headers["Cache-Control"] = "private, no-store"
+            if (
+                key is not None
+                and response.status_code == 200
+                and "application/json" in response.headers.get("content-type", "")
+                and "set-cookie" not in response.headers
+            ):
+                body = b"".join([chunk async for chunk in response.body_iterator])
+                headers = dict(response.headers)
+                if len(body) <= 1024 * 1024:
+                    responses.put(key, (body, headers))
+                return Response(body, headers=headers)
+            return response
+        except ApiError as error:
+            response = await api_error_handler(request, error)
+            response.headers["Cache-Control"] = "private, no-store"
+            return response
+
     origins = [
         origin.strip()
         for origin in os.getenv("ALLOWED_ORIGINS", "").split(",")
         if origin.strip()
     ]
+    if runtime.auth_mode == "oidc":
+        origins = [runtime.oidc.frontend_url]
     if origins:
         application.add_middleware(
             CORSMiddleware,
             allow_origins=origins,
+            allow_credentials=runtime.auth_mode == "oidc",
             allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-            allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
+            allow_headers=[
+                "Authorization",
+                "Content-Type",
+                "Idempotency-Key",
+                "X-CSRF-Token",
+            ],
         )
 
     @application.get("/api/health", tags=["health"])
@@ -180,6 +289,51 @@ def create_app(
             )
         return profile
 
+    if runtime.auth_mode == "oidc":
+
+        def session_openapi():
+            if application.openapi_schema is None:
+                schema = get_openapi(
+                    title=application.title,
+                    version=application.version,
+                    routes=application.routes,
+                )
+                schema["components"]["securitySchemes"] = {
+                    "CookieSession": {
+                        "type": "apiKey",
+                        "in": "cookie",
+                        "name": session_auth.session_cookie,
+                        "description": "Opaque backend session from OIDC login.",
+                    }
+                }
+                for path, operations in schema["paths"].items():
+                    if not path.startswith("/api/v1/"):
+                        continue
+                    for method, operation in operations.items():
+                        if not isinstance(operation, dict):
+                            continue
+                        operation["security"] = [{"CookieSession": []}]
+                        if method in ("post", "put", "patch", "delete"):
+                            operation.setdefault("parameters", []).extend(
+                                [
+                                    {
+                                        "name": "X-CSRF-Token",
+                                        "in": "header",
+                                        "required": True,
+                                        "schema": {"type": "string"},
+                                    },
+                                    {
+                                        "name": "Origin",
+                                        "in": "header",
+                                        "required": True,
+                                        "schema": {"type": "string"},
+                                    },
+                                ]
+                            )
+                application.openapi_schema = schema
+            return application.openapi_schema
+
+        application.openapi = session_openapi
     return application
 
 

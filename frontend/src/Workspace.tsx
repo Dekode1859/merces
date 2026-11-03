@@ -132,7 +132,7 @@ export function InvoiceTable({
               <td>{dateText(i.issue_date)}</td>
               <td>{dateText(i.due_date)}</td>
               <td className="numeric amount">
-                {money(i.grand_total, i.currency)}
+                {money(i.grand_total)}
               </td>
               <td>
                 <span className={`status ${i.payment_status}`}>
@@ -158,28 +158,12 @@ export function Metrics({ summary }: { summary: MoneySummary }) {
     <div className="metrics">
       <div className="metric">
         <span>Amount paid</span>
-        {summary.currencies.length ? (
-          summary.currencies.map((b) => (
-            <strong key={b.currency}>
-              {money(b.paid_amount ?? "0", b.currency)}
-            </strong>
-          ))
-        ) : (
-          <strong>—</strong>
-        )}
+        <strong>{money(summary.paid_amount ?? "0")}</strong>
         <small>Recorded payments</small>
       </div>
       <div className="metric">
         <span>Amount unpaid</span>
-        {summary.currencies.length ? (
-          summary.currencies.map((b) => (
-            <strong key={b.currency}>
-              {money(b.unpaid_amount ?? "0", b.currency)}
-            </strong>
-          ))
-        ) : (
-          <strong>—</strong>
-        )}
+        <strong>{money(summary.unpaid_amount ?? "0")}</strong>
         <small>Awaiting payment</small>
       </div>
       <div className="metric">
@@ -219,7 +203,6 @@ export function InvoiceList({
     [tab, setTab] = useState("generated"),
     [search, setSearch] = useState(""),
     [payment, setPayment] = useState(""),
-    [currency, setCurrency] = useState(""),
     [sort, setSort] = useState("-issue_date"),
     [page, setPage] = useState(1);
   const sq = query(scopeQuery(kpiScope)),
@@ -227,7 +210,6 @@ export function InvoiceList({
       ...scopeQuery(listScope),
       search,
       payment_status: payment,
-      currency,
       sort,
       page,
     });
@@ -310,16 +292,6 @@ export function InvoiceList({
               <option value="paid">Paid</option>
             </select>
             <select
-              aria-label="Invoice currency"
-              value={currency}
-              onChange={(e) => change(setCurrency)(e.target.value)}
-            >
-              <option value="">All currencies</option>
-              {["INR", "USD", "EUR", "GBP", "AUD", "CAD", "SGD"].map((c) => (
-                <option key={c}>{c}</option>
-              ))}
-            </select>
-            <select
               aria-label="Sort invoices"
               value={sort}
               onChange={(e) => change(setSort)(e.target.value)}
@@ -349,7 +321,7 @@ export function InvoiceList({
                     </small>
                   </div>
                   <div>
-                    <strong>{money(d.grand_total, d.currency)}</strong>
+                    <strong>{money(d.grand_total)}</strong>
                     <span>Resume →</span>
                   </div>
                 </button>
@@ -510,13 +482,7 @@ export function Clients({
                   <td>{c.contact?.email || c.contact?.phone || "—"}</td>
                   <td>{c.metrics?.invoice_count ?? 0}</td>
                   <td>
-                    {c.metrics?.currencies?.length
-                      ? c.metrics.currencies.map((b) => (
-                          <div key={b.currency}>
-                            {money(b.unpaid_amount ?? "0", b.currency)}
-                          </div>
-                        ))
-                      : "—"}
+                    {money(c.metrics?.unpaid_amount ?? "0")}
                   </td>
                   <td>{dateText(c.metrics?.last_invoice_date)}</td>
                   <td>
@@ -666,17 +632,11 @@ export function ClientDetail({
                 <br />
                 Last billed {dateText(c.metrics?.last_invoice_date)}
               </p>
-              {c.metrics?.currencies?.map((b) => (
-                <p key={b.currency}>
-                  <strong>
-                    {money(b.billed_amount ?? "0", b.currency)} billed
-                  </strong>
-                  <br />
-                  {money(b.paid_amount ?? "0", b.currency)} paid
-                  <br />
-                  {money(b.unpaid_amount ?? "0", b.currency)} unpaid
-                </p>
-              ))}
+              <p>
+                <strong>{money(c.metrics?.billed_amount ?? "0")} billed</strong><br />
+                {money(c.metrics?.paid_amount ?? "0")} paid<br />
+                {money(c.metrics?.unpaid_amount ?? "0")} unpaid
+              </p>
             </div>
           </section>
           <div className="section-heading">
@@ -845,9 +805,9 @@ export function InvoiceDocument({ invoice: i }: { invoice: Invoice }) {
                   {l.quantity_value} {l.billing_mode === "hours" ? "hrs" : ""}
                 </td>
                 <td className="numeric">
-                  {money(l.unit_rate ?? "0", i.currency)}
+                  {money(l.unit_rate ?? "0")}
                 </td>
-                <td className="numeric">{money(l.line_total, i.currency)}</td>
+                <td className="numeric">{money(l.line_total)}</td>
               </tr>
             ))}
           </tbody>
@@ -856,7 +816,7 @@ export function InvoiceDocument({ invoice: i }: { invoice: Invoice }) {
       <dl className="invoice-totals">
         <div>
           <dt>Subtotal</dt>
-          <dd>{money(i.subtotal, i.currency)}</dd>
+          <dd>{money(i.subtotal)}</dd>
         </div>
         {i.tax.enabled && (
           <>
@@ -865,14 +825,14 @@ export function InvoiceDocument({ invoice: i }: { invoice: Invoice }) {
                 GST {i.tax.rate}%{" "}
                 {i.tax.reverse_charge ? "· reverse charge" : ""}
               </dt>
-              <dd>{money(i.tax_total, i.currency)}</dd>
+              <dd>{money(i.tax_total)}</dd>
             </div>
             {Object.entries(i.tax_components)
               .filter(([, v]) => Number(v) > 0)
               .map(([k, v]) => (
                 <div key={k}>
                   <dt>{k.toUpperCase()}</dt>
-                  <dd>{money(v, i.currency)}</dd>
+                  <dd>{money(v)}</dd>
                 </div>
               ))}
             <p>Place of supply: {i.tax.place_of_supply}</p>
@@ -880,7 +840,7 @@ export function InvoiceDocument({ invoice: i }: { invoice: Invoice }) {
         )}
         <div className="total">
           <dt>Amount due</dt>
-          <dd>{money(i.grand_total, i.currency)}</dd>
+          <dd>{money(i.grand_total)}</dd>
         </div>
       </dl>
       {i.notes && (
@@ -1023,7 +983,7 @@ export function Payment({
         <>
           <p>
             Invoice {invoice.invoice_number_display} ·{" "}
-            {money(invoice.grand_total, invoice.currency)}
+            {money(invoice.grand_total)}
           </p>
           <Field
             label="Payment date"

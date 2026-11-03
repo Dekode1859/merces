@@ -11,7 +11,7 @@ def test_account_and_settings_are_provisioned_once_and_can_be_updated(profile_ap
         settings = client.get("/api/v1/settings", headers=headers)
         assert settings.status_code == 200
         assert settings.json()["id"] == me.json()["settings_profile_id"]
-        assert settings.json()["currency"] == "INR"
+        assert "currency" not in settings.json()
         updated = client.patch(
             "/api/v1/me", json={"display_name": "My practice"}, headers=headers
         )
@@ -19,13 +19,13 @@ def test_account_and_settings_are_provisioned_once_and_can_be_updated(profile_ap
         assert updated.json()["display_name"] == "My practice"
         preferences = client.patch(
             "/api/v1/settings",
-            json={"ui_preferences": {"theme": "dark"}, "currency": "USD"},
+            json={"ui_preferences": {"theme": "dark"}},
             headers=headers,
         )
         assert preferences.status_code == 200
         reread = client.get("/api/v1/settings", headers=headers).json()
         assert reread["id"] == settings.json()["id"]
-        assert reread["currency"] == "USD"
+        assert reread["ui_preferences"] == {"theme": "dark"}
         assert reread["ui_preferences"] == {"theme": "dark"}
 
 

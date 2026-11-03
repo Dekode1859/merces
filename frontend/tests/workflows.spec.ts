@@ -12,8 +12,7 @@ test.beforeAll(async ({ request }) => {
     (
       await request.patch("/api/v1/settings", {
         data: {
-          currency: "INR",
-          locale: "en-IN",
+                locale: "en-IN",
           date_format: "DD/MM/YYYY",
           timezone: "Asia/Kolkata",
         },
@@ -45,7 +44,7 @@ async function createClient(page: Page, name: string) {
 }
 
 test("decimal calculations and auth checks remain implemented", () => {
-  expect(money("999999999999999999.99", "USD")).toContain(".99");
+  expect(money("999999999999999999.99")).toContain(".99");
   expect(validateAuth("", "")).toMatchObject({
     email: expect.any(String),
     password: expect.any(String),
@@ -486,9 +485,6 @@ test("branding upload, display, removal and settings persist through public scre
   await expect(page.getByAltText("logo", { exact: true })).toHaveCount(0);
   await page.getByRole("link", { name: "Settings", exact: true }).click();
   await page
-    .getByRole("combobox", { name: "Currency", exact: true })
-    .selectOption("USD");
-  await page
     .getByRole("combobox", { name: "Date format", exact: true })
     .selectOption("YYYY-MM-DD");
   await page
@@ -498,7 +494,7 @@ test("branding upload, display, removal and settings persist through public scre
   await page.reload();
   await expect(
     page.getByRole("combobox", { name: "Currency", exact: true }),
-  ).toHaveValue("USD");
+  ).toHaveCount(0);
   await expect(
     page.getByRole("combobox", { name: "Date format", exact: true }),
   ).toHaveValue("YYYY-MM-DD");
@@ -512,16 +508,21 @@ test("an unavailable API is visible and never replaced by a successful local wri
   page,
 }) => {
   await page.route("**/api/**", (route) => route.abort("failed"));
-  await enter(page);
+  await page.goto("/#/signup");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.getByRole("button", { name: "Continue to workspace" }).click();
   await expect(page.getByRole("alert").first()).toContainText(
     "Cannot reach the invoice API",
   );
-  await page.getByRole("button", { name: "+ New invoice" }).click();
+  await expect(page.getByRole("button", { name: "+ New invoice" })).toHaveCount(0);
   await expect(page).toHaveURL(/\/home$/);
   await expect(page.getByRole("alert").first()).toContainText(
     "Cannot reach the invoice API",
   );
   await expect(page.getByText("No invoices in this view")).toHaveCount(0);
+  await page.unroute("**/api/**");
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByRole("heading", { name: /^Hello/ })).toBeVisible();
 });
 
 test("creating a client inside the editor selects it and master updates require confirmation", async ({

@@ -82,7 +82,7 @@ def render_invoice(invoice, images=None) -> bytes:
     story = [
         paragraph(f"Invoice {invoice['invoice_number_display']}", heading),
         paragraph(
-            f"Issued: {invoice['issue_date']}    Currency: {invoice['currency']}    "
+            f"Issued: {invoice['issue_date']}    INR    "
             f"Financial year: {invoice['financial_year']}"
         ),
         paragraph(f"Due: {invoice['due_date']}")
@@ -170,7 +170,7 @@ def render_invoice(invoice, images=None) -> bytes:
                 f"Reverse charge: {'Yes' if invoice['tax']['reverse_charge'] else 'No'}"
             )
         )
-    totals.append((f"Total ({invoice['currency']})", invoice["grand_total"]))
+    totals.append(("Total (INR)", invoice["grand_total"]))
     total_table = Table(
         [[paragraph(name), paragraph(value, right)] for name, value in totals],
         colWidths=[width - 140, 140],

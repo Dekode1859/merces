@@ -3,7 +3,10 @@
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlsplit
 from uuid import UUID
+
+from app.oidc_config import OidcConfig
 
 
 @dataclass(frozen=True)
@@ -14,6 +17,10 @@ class Runtime:
     local_path: Path | None = None
     subject: str = ""
     signing_key: str = field(default="", repr=False)
+    database_backend: str = ""
+    supabase_secret_key: str = field(default="", repr=False)
+    auth_mode: str = ""
+    oidc: OidcConfig | None = None
 
     @classmethod
     def environment(cls, env: Mapping[str, str]):
@@ -24,16 +31,99 @@ class Runtime:
                 "with DEV_DATABASE_PATH, DEV_ACCOUNT_ID and DEV_AUTH_SIGNING_KEY, "
                 "or launch production with DATABASE_URL and SUPABASE_URL."
             )
+        auth_mode = env.get(
+            "AUTH_MODE", "development" if mode == "development" else "oidc"
+        )
+        if auth_mode not in ("development", "oidc"):
+            raise RuntimeError("AUTH_MODE must be development or oidc.")
+        if mode == "production" and auth_mode != "oidc":
+            raise RuntimeError("Production requires OIDC authentication.")
+        backend = env.get(
+            "DATABASE_BACKEND", "sqlite" if mode == "development" else "postgresql"
+        )
+        if backend not in ("sqlite", "postgresql", "supabase-rest"):
+            raise RuntimeError("Unknown DATABASE_BACKEND.")
+        if backend == "supabase-rest":
+            url = env.get("SUPABASE_URL", "").rstrip("/")
+            key = env.get("SUPABASE_SECRET_KEY", "")
+            parsed = urlsplit(url)
+            if (
+                parsed.scheme != "https"
+                or not parsed.hostname
+                or parsed.path
+                or parsed.query
+                or parsed.fragment
+                or parsed.username
+            ):
+                raise RuntimeError("SUPABASE_URL must be an HTTPS project origin.")
+            if not key or key.startswith("sb_publishable_"):
+                raise RuntimeError(
+                    "SUPABASE_SECRET_KEY must be a server-only secret key."
+                )
+            if mode == "production" or auth_mode == "oidc":
+                if any(value for name, value in env.items() if name.startswith("DEV_")):
+                    raise RuntimeError("Production refuses DEV_* configuration.")
+                return cls(
+                    mode,
+                    supabase_url=url,
+                    database_backend=backend,
+                    supabase_secret_key=key,
+                    auth_mode="oidc",
+                    oidc=OidcConfig.environment(env, mode),
+                )
+            if env.get("DEV_DATABASE_PATH"):
+                raise RuntimeError(
+                    "Supabase REST development refuses DEV_DATABASE_PATH."
+                )
+            subject, signing_key = cls.development_identity(env)
+            return cls(
+                mode,
+                supabase_url=url,
+                subject=subject,
+                signing_key=signing_key,
+                database_backend=backend,
+                supabase_secret_key=key,
+                auth_mode="development",
+            )
         if mode == "production":
+            if backend != "postgresql":
+                raise RuntimeError("Production requires PostgreSQL or Supabase REST.")
             if any(value for key, value in env.items() if key.startswith("DEV_")):
                 raise RuntimeError("Production refuses DEV_* configuration.")
-            if not env.get("DATABASE_URL") or not env.get("SUPABASE_URL"):
-                raise RuntimeError("Production requires DATABASE_URL and SUPABASE_URL.")
-            return cls(mode, env["DATABASE_URL"], env["SUPABASE_URL"])
-        if env.get("DATABASE_URL") or env.get("SUPABASE_URL"):
+            if not env.get("DATABASE_URL"):
+                raise RuntimeError("Production requires DATABASE_URL.")
+            return cls(
+                mode,
+                env["DATABASE_URL"],
+                auth_mode="oidc",
+                oidc=OidcConfig.environment(env, mode),
+            )
+        if backend != "sqlite":
+            raise RuntimeError("Development requires SQLite or Supabase REST.")
+        if (
+            env.get("DATABASE_URL")
+            or env.get("SUPABASE_URL")
+            or env.get("SUPABASE_SECRET_KEY")
+        ):
             raise RuntimeError(
                 "Development refuses production DATABASE_URL/SUPABASE_URL. "
                 "Use DEV_DATABASE_PATH and the local identity configuration."
+            )
+        if auth_mode == "oidc":
+            if any(
+                value
+                for name, value in env.items()
+                if name.startswith("DEV_") and name != "DEV_DATABASE_PATH"
+            ):
+                raise RuntimeError("OIDC refuses development identity configuration.")
+            path = Path(env.get("DEV_DATABASE_PATH", ""))
+            if not path.is_absolute() or path.suffix not in (".sqlite", ".sqlite3"):
+                raise RuntimeError("Local OIDC requires an absolute DEV_DATABASE_PATH.")
+            return cls(
+                mode,
+                local_path=path,
+                auth_mode="oidc",
+                oidc=OidcConfig.environment(env, mode),
             )
         required = ("DEV_DATABASE_PATH", "DEV_ACCOUNT_ID", "DEV_AUTH_SIGNING_KEY")
         if any(not env.get(key) for key in required):
@@ -43,6 +133,21 @@ class Runtime:
             raise RuntimeError(
                 "DEV_DATABASE_PATH must be an absolute .sqlite/.sqlite3 path."
             )
+        subject, key = cls.development_identity(env)
+        return cls(
+            mode,
+            local_path=path,
+            subject=subject,
+            signing_key=key,
+            auth_mode="development",
+        )
+
+    @staticmethod
+    def development_identity(env):
+        if not env.get("DEV_ACCOUNT_ID") or not env.get("DEV_AUTH_SIGNING_KEY"):
+            raise RuntimeError(
+                "Development requires DEV_ACCOUNT_ID and DEV_AUTH_SIGNING_KEY."
+            )
         try:
             subject = str(UUID(env["DEV_ACCOUNT_ID"]))
         except ValueError as error:
@@ -50,4 +155,4 @@ class Runtime:
         key = env["DEV_AUTH_SIGNING_KEY"]
         if len(key.encode()) < 32:
             raise RuntimeError("DEV_AUTH_SIGNING_KEY must contain at least 32 bytes.")
-        return cls(mode, local_path=path, subject=subject, signing_key=key)
+        return subject, key

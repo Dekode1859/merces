@@ -26,19 +26,34 @@ uv run --env-file .env.development.local python -m workflows.frontend
 
 Open http://127.0.0.1:5173. Development login/sign-up and OTP permit blank inputs. The local authentication service supplies renewable signed tokens; every protected API operation still verifies authentication and filters by the resolved account. Data stays in the configured SQLite file across restarts. Missing mode/configuration prevents startup. See [frontend setup and verification](frontend/README.md).
 
-## Production / provider integration
+## Supabase REST database integration
 
-Set `APP_MODE=production`, `DATABASE_URL` and `SUPABASE_URL` using `backend/.env.example`. Production selects PostgreSQL and the external identity verifier, rejects `DEV_*` settings, and never creates a local account/database. Apply migrations before starting the API:
+The database integration uses Supabase's REST Data API without a Supabase SDK.
+Application tables live in `public`; only the backend holds the secret key.
+See [setup, schema, access model and verification](backend/SUPABASE.md).
+All amounts are INR; domestic GST and unregistered/no-tax invoices are supported.
+Account-scoped caches and pooled REST connections speed up repeated navigation.
+The [Casdoor/OIDC guide](backend/AUTHENTICATION.md) covers implemented login,
+revocable sessions and permanent internal account ownership.
+
+Populate `backend/.env` from `.env.supabase.example`, then from `backend/`:
 
 ```powershell
-cd backend
 uv run --env-file .env python -m app.migrate
-uv run uvicorn app.main:app --env-file .env --host 127.0.0.1 --port 8000
+uv run --env-file .env python -m workflows.supabase
+uv run --env-file .env python -m workflows.frontend --account primary --port 5173
 ```
 
-See [backend setup and contract](backend/README.md). The live contract is `/openapi.json`, interactive requests are at `/docs`, and the generated contract is `backend/openapi.json`. `/api/health` reports process liveness on a configured application, not dependency readiness.
+In another terminal, start the second permanent development account:
 
-The hosted frontend authentication/session integration remains separate work. Production frontend builds require `APP_MODE=production`; development form bypass and the local token resolver are excluded. `VITE_API_BASE_URL` selects the hosted API origin; backend `ALLOWED_ORIGINS` must match the frontend origin. No hosting has been provisioned.
+```powershell
+uv run --env-file .env python -m workflows.frontend --account secondary --port 5174
+```
+
+The two browser workspaces use different signed development identities and the
+same hosted database. Provider authentication remains separate work. Production
+configuration uses `APP_MODE=production` and refuses all `DEV_*` settings. No
+hosting is provisioned by these commands.
 
 ## Checks
 

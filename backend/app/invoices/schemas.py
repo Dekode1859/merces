@@ -14,9 +14,8 @@ from app.profiles.schemas import (
 from app.workspace.schemas import (
     ClientContact,
     ClientInput,
-    Currency,
     ISODate,
-    MoneyBucket,
+    MoneyTotals,
     Rate,
 )
 
@@ -63,7 +62,6 @@ class DraftInput(InputModel):
     client_id: UUID | None = None
     issue_date: ISODate | None = None
     due_date: ISODate | None = None
-    currency: Currency | None = None
     notes: Annotated[str, Field(max_length=10000)] | None = None
     tax: InvoiceTax | None = None
     template_id: Literal["standard-v1"] = "standard-v1"
@@ -76,7 +74,6 @@ class DraftInput(InputModel):
 
 
 class DraftPatch(DraftInput):
-    currency: Currency = "INR"
     tax: InvoiceTax = Field(default_factory=InvoiceTax)
     expected_revision: Annotated[int, Field(strict=True, ge=1)]
 
@@ -85,7 +82,6 @@ class Draft(DraftInput, Totals):
     id: UUID
     account_id: UUID
     issuer_profile_id: UUID | None
-    currency: Currency
     tax: InvoiceTax
     line_items: list[Line]
     status: Literal["draft"] = "draft"
@@ -131,7 +127,6 @@ class Invoice(Totals):
     invoice_number: int
     invoice_number_display: str
     financial_year: str
-    currency: Currency
     issue_date: date
     due_date: date | None
     notes: str | None
@@ -182,7 +177,6 @@ class InvoiceQuery(InputModel):
     to_date: ISODate | None = Field(default=None, alias="to")
     payment_status: Literal["paid", "unpaid"] | None = None
     client_id: UUID | None = None
-    currency: Currency | None = None
     search: Annotated[str, Field(max_length=200)] = ""
     sort: Literal[
         "issue_date",
@@ -200,13 +194,11 @@ class InvoiceQuery(InputModel):
 class SummaryQuery(InputModel):
     from_date: ISODate | None = Field(default=None, alias="from")
     to_date: ISODate | None = Field(default=None, alias="to")
-    currency: Currency | None = None
 
 
-class MoneySummary(InputModel):
+class MoneySummary(MoneyTotals):
     from_date: date = Field(alias="from")
     to_date: date = Field(alias="to")
-    currencies: list[MoneyBucket]
     invoice_count: int
     clients_served: int
     services_billed: int

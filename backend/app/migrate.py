@@ -17,18 +17,37 @@ def migrate(database_url: str) -> int:
         connection.execute(
             "SELECT pg_advisory_xact_lock(hashtextextended('invoicing:migrations', 0))"
         )
-        connection.execute("CREATE SCHEMA IF NOT EXISTS invoicing_migrations")
-        connection.execute("REVOKE ALL ON SCHEMA invoicing_migrations FROM PUBLIC")
+        if connection.execute(
+            "SELECT to_regclass('invoicing_migrations.applied')"
+        ).fetchone()[0]:
+            connection.execute(
+                "ALTER TABLE invoicing_migrations.applied SET SCHEMA public; "
+                "ALTER TABLE public.applied RENAME TO merces_schema_migrations; "
+                "DROP SCHEMA invoicing_migrations"
+            )
         connection.execute(
-            "CREATE TABLE IF NOT EXISTS invoicing_migrations.applied "
+            "CREATE TABLE IF NOT EXISTS public.merces_schema_migrations "
             "(name text PRIMARY KEY, checksum text NOT NULL, "
             "applied_at timestamptz NOT NULL DEFAULT clock_timestamp())"
         )
+        connection.execute(
+            "ALTER TABLE public.merces_schema_migrations ENABLE ROW LEVEL SECURITY; "
+            "REVOKE ALL ON public.merces_schema_migrations FROM PUBLIC"
+        )
+        for role in ("anon", "authenticated", "service_role"):
+            if connection.execute(
+                "SELECT 1 FROM pg_roles WHERE rolname = %s", (role,)
+            ).fetchone():
+                connection.execute(
+                    psycopg.sql.SQL(
+                        "REVOKE ALL ON public.merces_schema_migrations FROM {}"
+                    ).format(psycopg.sql.Identifier(role))
+                )
         for path in migrations:
             source = path.read_text(encoding="utf-8")
             checksum = sha256(source.encode()).hexdigest()
             previous = connection.execute(
-                "SELECT checksum FROM invoicing_migrations.applied WHERE name = %s",
+                "SELECT checksum FROM public.merces_schema_migrations WHERE name = %s",
                 (path.name,),
             ).fetchone()
             if previous:
@@ -37,7 +56,7 @@ def migrate(database_url: str) -> int:
                 continue
             connection.execute(source)
             connection.execute(
-                "INSERT INTO invoicing_migrations.applied (name, checksum) "
+                "INSERT INTO public.merces_schema_migrations (name, checksum) "
                 "VALUES (%s, %s)",
                 (path.name, checksum),
             )
