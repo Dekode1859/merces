@@ -1,0 +1,71 @@
+# merces web workspace
+
+The frontend uses the same V1 endpoints and invoice service in both environments. Runtime mode chooses the authentication and storage adapters. It never chooses an account from request input.
+
+## Local development
+
+Install frontend dependencies with `npm ci`. Create `backend/.env.development.local` from `backend/.env.development.example`. Set all four values explicitly:
+
+```dotenv
+APP_MODE=development
+DEV_DATABASE_PATH="Q:/Projects/merces/.local/workspace.sqlite3"
+DEV_ACCOUNT_ID=<a UUID>
+DEV_AUTH_SIGNING_KEY=<a random secret of at least 32 bytes>
+```
+
+Use an absolute path and quote paths containing spaces. The configuration and `.local/` storage are ignored by Git. This workspace already has its own ignored configuration; credentials are not committed. No PostgreSQL server, external auth account, or migration is needed for this mode.
+
+From `backend/`:
+
+```powershell
+uv run --env-file .env.development.local python -m workflows.frontend
+```
+
+Open http://127.0.0.1:5173. The launcher starts the API and Vite on loopback. Stop it with Ctrl+C. Data stays in the explicitly configured SQLite file across API/website restarts. To start a separate empty workspace, stop the launcher and explicitly configure a different SQLite file path. Nothing is created when mode/configuration is missing.
+
+## Authentication and ownership
+
+Login/sign-up and OTP can advance with blank inputs in development. This affects form enforcement and guest/workspace navigation only.
+
+Vite authenticates to the local identity issuer with a server-only service credential. The issuer signs short-lived user JWTs for the configured development subject. Vite obtains a fresh session before expiry and attaches its bearer token to every API request, including image and PDF requests. The browser receives neither the service credential nor a stored signing key. Explicitly supplied bearer tokens are preserved and verified rather than overwritten. The development gateway rejects cross-origin requests before adding its credentials.
+
+The API's existing authentication dependency verifies signature, issuer, audience, role, expiry and subject before resolving the account. Services and storage receive that verified account identity; reads/writes filter by it. Missing, expired, forged and wrong-purpose tokens are rejected. Other valid identities cannot read or mutate another account's clients, profiles, drafts, invoices, payment state or assets.
+
+SQLite transactions preserve revision checks, numbering, idempotency, immutable invoice history, and atomic finalization. Calculations, validation, invoice finalization, copying and PDF rendering use the shared application code. SQLite is a local development adapter, not a claim of PostgreSQL operational equivalence.
+
+## Production
+
+Set `APP_MODE=production`, `DATABASE_URL` and `SUPABASE_URL` on the API. Production rejects nonempty `DEV_*` variables. The local issuer is not registered and local storage is not selected. Missing or invalid mode/configuration fails startup with an explicit error; there is no fallback database/account.
+
+For a frontend production build:
+
+```powershell
+$env:APP_MODE='production'
+npm run build
+```
+
+Production builds reject development mode and `DEV_*` configuration. No local token resolver is installed in production. The hosted frontend authentication/session integration is still separate work; production sign-in fails closed until connected. `VITE_API_BASE_URL` selects a separately hosted API origin.
+
+## Verification
+
+Start the local launcher with a **separate test database path and test identity**, then run in `frontend/`:
+
+```powershell
+npx playwright install chromium
+npm run test:e2e
+npm run lint
+$env:APP_MODE='production'
+npm run build
+```
+
+Browser tests create/update profiles and invoices. Never point them at personal or production data. `MERCES_WEB_URL` changes the test URL; `PLAYWRIGHT_CHROMIUM_EXECUTABLE` selects an existing Chromium executable.
+
+The tests cover guest navigation, blank forms, profile/client management, invoice save/resume/finalization, PDF download, payment state, copy/delete, GST, overrides, conflicting saves, interrupted connectivity, idempotent recovery, branding, settings, account-safe token forwarding and renewal. The token-client tests use a controlled clock; business workflows use the actual API and SQLite adapter. Mobile sharing/printing still requires physical-device verification.
+
+From `backend/`, the original dataset can exercise every documented operation with local storage and signed tokens:
+
+```powershell
+uv run python -m workflows.run --storage local-sqlite
+```
+
+PostgreSQL regression tests remain separate and use `.env.test`. `npm run contracts` regenerates frontend types from the checked-in backend OpenAPI export.

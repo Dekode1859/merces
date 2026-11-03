@@ -65,6 +65,10 @@ def current_account(
     request: Request,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
 ) -> UUID:
+    if getattr(request.app.state, "configuration_error", None):
+        raise ApiError(
+            503, "CONFIGURATION_REQUIRED", request.app.state.configuration_error
+        )
     if credentials is None:
         raise ApiError(401, "UNAUTHENTICATED", "A valid bearer token is required.")
     verifier: IdentityVerifier = request.app.state.identity_verifier

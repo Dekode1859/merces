@@ -14,13 +14,17 @@ import httpx2
 from PIL import Image
 from pypdf import PdfReader
 
-from workflows.local import local_api
+from workflows.local import local_api, local_file_api
 
 ROOT = Path(__file__).resolve().parent
 
 
 class Walkthrough:
-    def __init__(self, client, output, dataset, token):
+    def __init__(self, client, output, dataset, token, environment=None):
+        self.environment = environment or (
+            "Local Uvicorn HTTP + real disposable PostgreSQL + "
+            "local signed JWT/JWKS issuer"
+        )
         self.client, self.output, self.dataset, self.token = (
             client,
             output,
@@ -844,10 +848,7 @@ class Walkthrough:
             "successful_operations": len(self.covered),
             "documented_operations": len(self.routes),
             "unexercised_operations": missing,
-            "environment": (
-                "Local Uvicorn HTTP + real disposable PostgreSQL + "
-                "local signed JWT/JWKS issuer"
-            ),
+            "environment": self.environment,
             "limitations": [
                 "Hosted authentication and deployment not tested.",
                 "Visual PDF acceptance is a separate manual review.",
@@ -904,6 +905,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset", type=Path, default=ROOT / "dataset.json")
     parser.add_argument("--output", type=Path)
+    parser.add_argument(
+        "--storage", choices=("postgresql", "local-sqlite"), default="postgresql"
+    )
     args = parser.parse_args()
     output = args.output or ROOT.parent.parent / "output" / "workflow" / datetime.now(
         UTC
@@ -913,8 +917,17 @@ def main():
     (output / "dataset.json").write_text(
         json.dumps(dataset, indent=2), encoding="utf-8"
     )
-    with local_api() as (url, token), httpx2.Client(base_url=url, timeout=30) as client:
-        workflow = Walkthrough(client, output, dataset, token)
+    environment = local_file_api if args.storage == "local-sqlite" else local_api
+    description = (
+        "Local Uvicorn HTTP + SQLite file + signed local JWT issuer"
+        if args.storage == "local-sqlite"
+        else None
+    )
+    with (
+        environment() as (url, token),
+        httpx2.Client(base_url=url, timeout=30) as client,
+    ):
+        workflow = Walkthrough(client, output, dataset, token, description)
         for case in dataset["cases"]:
             workflow.execute(case)
         workflow.contract_edges()

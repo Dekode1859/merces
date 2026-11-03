@@ -8,7 +8,8 @@ from app.auth import Identity
 from app.database import PostgresDatabase, document_record
 from app.errors import ApiError, FieldError
 from app.invoices.calculations import money
-from app.workspace.schemas import ClientInput, SettingsPatch, TaxProfileInput
+from app.workspace.rules import tax_profile_data
+from app.workspace.schemas import ClientInput, SettingsPatch
 
 
 class WorkspaceRepository:
@@ -86,36 +87,7 @@ class WorkspaceRepository:
                     raise ApiError(
                         404, "TAX_PROFILE_NOT_FOUND", "Tax profile is not set up."
                     )
-                data = {**(row["data"] if patch else {}), **changes}
-                data = TaxProfileInput.model_validate(data).model_dump(mode="json")
-                if data["gst"]["registered"] and not data["gst"]["gstin"]:
-                    raise ApiError(
-                        422,
-                        "VALIDATION_ERROR",
-                        "Supply the registered GSTIN.",
-                        [
-                            FieldError(
-                                path="gst.gstin",
-                                code="REQUIRED",
-                                message="GSTIN cannot be blank.",
-                            )
-                        ],
-                    )
-                if data["gst"]["registered"] != (
-                    data["tax_registration_type"] == "gst_registered"
-                ):
-                    raise ApiError(
-                        422,
-                        "VALIDATION_ERROR",
-                        "GST registration fields disagree.",
-                        [
-                            FieldError(
-                                path="tax_registration_type",
-                                code="INCONSISTENT",
-                                message="Match GST registration status.",
-                            )
-                        ],
-                    )
+                data = tax_profile_data(row["data"] if row else {}, changes, patch)
                 row = connection.execute(
                     "INSERT INTO invoicing.tax_profiles (id, issuer_profile_id, data) "
                     "VALUES (%s, %s, %s) ON CONFLICT (issuer_profile_id) DO UPDATE "

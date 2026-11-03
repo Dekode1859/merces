@@ -489,7 +489,7 @@ wheels = [
 ]
 
 [[package]]
-name = "invoice-management-api"
+name = "merces-api"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [

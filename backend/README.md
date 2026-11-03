@@ -1,8 +1,20 @@
-# Invoice Management API
+# merces API
 
 Backend implementation of the accepted v1 [Notion workflows](https://app.notion.com/p/3e0e619fcaef81ce90aed191bafb9283). No application frontend is needed to use or test it.
 
-## Start locally
+## Local development without hosted services
+
+Set `APP_MODE=development`, an absolute `DEV_DATABASE_PATH` ending in `.sqlite3`, a UUID `DEV_ACCOUNT_ID`, and a random `DEV_AUTH_SIGNING_KEY` of at least 32 bytes in the ignored `.env.development.local` (see `.env.development.example`). Quote paths containing spaces. Start the whole workspace with:
+
+```powershell
+uv run --env-file .env.development.local python -m workflows.frontend
+```
+
+This uses a persistent SQLite file and a local signed-token issuer. Every protected route still requires a valid bearer token; Vite obtains and renews it server-side using the issuer's service credential. Existing service validation and account filtering remain active. No PostgreSQL or hosted auth account is needed for this development mode. See [the frontend guide](../frontend/README.md).
+
+Production requires explicit `APP_MODE=production`, `DATABASE_URL` and `SUPABASE_URL`, rejects `DEV_*` settings, and never selects local storage/authentication. Missing mode or required configuration prevents startup rather than creating defaults.
+
+## PostgreSQL / provider integration
 
 Prerequisites: Python 3.13, uv, PostgreSQL 16+, and a Supabase Auth project for real-user sessions. From backend/:
 
@@ -21,7 +33,7 @@ The migration role needs DDL privileges; the runtime role needs access to the pr
 - Interactive requests: http://127.0.0.1:8000/docs
 - Live contract: http://127.0.0.1:8000/openapi.json
 - Contract export: [openapi.json](openapi.json); regenerate with uv run python -m app.export_openapi.
-- Liveness: GET /api/health. It is public and does not certify database/auth readiness.
+- Liveness: GET /api/health on a configured application. It is public and does not certify database/auth readiness.
 
 SUPABASE_URL is the project origin. Configure asymmetric Auth signing keys (RS256/ES256). The API verifies signatures through JWKS, exact issuer, authenticated audience/role, expiry and UUID subject. Signup, signin, credentials and refresh remain Supabase responsibilities. No custom session issuer exists. Provider subjects map to distinct stable internal account UUIDs.
 
@@ -125,7 +137,7 @@ see [the workflow guide](workflows/README.md). Run it after pytest with
 `uv run --env-file .env.test python -m workflows.run`. It needs only local
 PostgreSQL and the development dependencies; a hosted auth account is not needed.
 
-Configure a local PostgreSQL LOGIN/CREATEDB role in the ignored .env.test (see .env.test.example). Each integration test creates/drops only its own randomly named invoice_test_* database and applies real migrations. Missing configuration fails explicitly, with no skipped persistence checks or in-memory fallback.
+Configure a local PostgreSQL LOGIN/CREATEDB role in the ignored .env.test (see .env.test.example). Each integration test creates/drops only its own randomly named merces_test_* database and applies real migrations. Missing configuration fails explicitly, with no skipped persistence checks or in-memory fallback.
 
 ~~~powershell
 uv run --env-file .env.test pytest -q --tb=short
@@ -144,9 +156,9 @@ Tests use genuine SQL constraints/transactions/locks. Only the external identity
 A non-root Dockerfile installs locked runtime dependencies and excludes secrets from the build context.
 
 ~~~powershell
-docker build -t invoice-api .
-docker run --rm --env-file .env invoice-api python -m app.migrate
-docker run --rm --env-file .env -p 8000:8000 invoice-api
+docker build -t merces-api .
+docker run --rm --env-file .env merces-api python -m app.migrate
+docker run --rm --env-file .env -p 8000:8000 merces-api
 ~~~
 
 Run migrations as a release step, then the API behind HTTPS with an exact frontend origin. No API host has been selected/provisioned. A container build and hosted Supabase signup/session lifecycle have not been verified. The connector requires reauthentication. Local PostgreSQL/HTTP/PDF checks are distinct from hosted verification.

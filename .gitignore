@@ -17,3 +17,5 @@ Thumbs.db
 backend/supabase/.temp/
 /output/
 /tmp/
+
+.local/

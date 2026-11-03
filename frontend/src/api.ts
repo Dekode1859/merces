@@ -1,19 +1,201 @@
-const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '')
+import type {
+  Draft,
+  DraftInput,
+  Invoice,
+  InvoicePage,
+  Client,
+  ClientPage,
+  ClientInput,
+  IssuerProfile,
+  IssuerInput,
+  TaxProfile,
+  TaxProfileInput,
+  Settings,
+  SettingsPatch,
+  Account,
+  MoneySummary,
+  ClientSummary,
+  DraftPage,
+} from "./contracts";
 
-export async function checkApiHealth(): Promise<void> {
-  const response = await fetch(`${apiBaseUrl}/api/health`, {
-    signal: AbortSignal.timeout(5000),
-  })
-
-  if (!response.ok) throw new Error(`API returned ${response.status}`)
-
-  const data: unknown = await response.json()
-  if (
-    typeof data !== 'object' ||
-    data === null ||
-    !('status' in data) ||
-    data.status !== 'ok'
+const base = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
+export class ApiError extends Error {
+  code: string;
+  fields: Array<{ path: string; message: string }>;
+  constructor(
+    message: string,
+    code = "CONNECTION_ERROR",
+    fields: Array<{ path: string; message: string }> = [],
   ) {
-    throw new Error('Unexpected API health response')
+    super(message);
+    this.code = code;
+    this.fields = fields;
   }
+}
+async function request<T>(
+  path: string,
+  method = "GET",
+  body?: unknown,
+  key?: string,
+): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`${base}/api/v1${path}`, {
+      method,
+      headers: {
+        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+        ...(key ? { "Idempotency-Key": key } : {}),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(15000),
+    });
+  } catch {
+    throw new ApiError(
+      "Cannot reach the invoice API. Check the connection and try again.",
+    );
+  }
+  if (!response.ok) {
+    const error = await response.json().catch(() => null);
+    throw new ApiError(
+      error?.message ?? `API request failed (${response.status}).`,
+      error?.code,
+      error?.errors,
+    );
+  }
+  return response.status === 204 ? (undefined as T) : response.json();
+}
+export function query(values: Record<string, string | number | undefined>) {
+  const params = new URLSearchParams();
+  Object.entries(values).forEach(([key, value]) => {
+    if (value !== undefined && value !== "") params.set(key, String(value));
+  });
+  return `?${params}`;
+}
+export const api = {
+  me: () => request<Account>("/me"),
+  account: (display_name: string) =>
+    request<Account>("/me", "PATCH", { display_name }),
+  clients: (q = "") => request<ClientPage>(`/clients${q}`),
+  client: (id: string) => request<Client>(`/clients/${id}`),
+  clientSummary: () => request<ClientSummary>("/clients/summary"),
+  saveClient: (body: ClientInput, id?: string) =>
+    request<Client>(
+      `/clients${id ? `/${id}` : ""}`,
+      id ? "PATCH" : "POST",
+      body,
+    ),
+  clientState: (id: string, action: "archive" | "restore") =>
+    request<Client>(`/clients/${id}/${action}`, "POST"),
+  deleteClient: (id: string) => request<void>(`/clients/${id}`, "DELETE"),
+  invoices: (q = "", client?: string) =>
+    request<InvoicePage>(
+      client ? `/clients/${client}/invoices${q}` : `/invoices${q}`,
+    ),
+  invoice: (id: string) => request<Invoice>(`/invoices/${id}`),
+  summary: (q = "", invoices = false) =>
+    request<MoneySummary>(
+      `/${invoices ? "invoices" : "dashboard"}/summary${q}`,
+    ),
+  drafts: (page = 1) => request<DraftPage>(`/drafts?page=${page}`),
+  draft: (id: string) => request<Draft>(`/drafts/${id}`),
+  createDraft: (body: DraftInput = {}) =>
+    request<Draft>("/drafts", "POST", body),
+  saveDraft: (id: string, revision: number, body: DraftInput) =>
+    request<Draft>(`/drafts/${id}`, "PATCH", {
+      ...body,
+      expected_revision: revision,
+    }),
+  deleteDraft: (id: string) => request<void>(`/drafts/${id}`, "DELETE"),
+  finalize: (id: string, revision: number, key: string) =>
+    request<{ invoice: Invoice }>(
+      `/drafts/${id}/finalize`,
+      "POST",
+      { expected_revision: revision },
+      key,
+    ),
+  copy: (id: string, key: string) =>
+    request<{ draft_id: string }>(
+      `/invoices/${id}/create-draft`,
+      "POST",
+      undefined,
+      key,
+    ),
+  payment: (id: string, paid?: string) =>
+    request(
+      `/invoices/${id}/mark-${paid ? "paid" : "unpaid"}`,
+      "POST",
+      paid ? { paid_date: paid } : undefined,
+    ),
+  issuer: () => request<IssuerProfile>("/issuer-profile"),
+  saveIssuer: (body: IssuerInput) =>
+    request<IssuerProfile>("/issuer-profile", "PUT", body),
+  tax: () => request<TaxProfile>("/tax-profile"),
+  saveTax: (body: TaxProfileInput) =>
+    request<TaxProfile>("/tax-profile", "PUT", body),
+  settings: () => request<Settings>("/settings"),
+  saveSettings: (body: SettingsPatch) =>
+    request<Settings>("/settings", "PATCH", body),
+};
+export async function asset(file: File, purpose: string): Promise<string> {
+  const response = await fetch(`${base}/api/v1/assets?purpose=${purpose}`, {
+    method: "POST",
+    headers: { "Content-Type": file.type },
+    body: file,
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!response.ok) {
+    const e = await response.json();
+    throw new ApiError(e.message, e.code, e.errors);
+  }
+  return (await response.json()).id;
+}
+export const assetUrl = (id: string) => `${base}/api/v1/assets/${id}`;
+export async function removeAsset(id: string) {
+  await request(`/assets/${id}`, "DELETE");
+}
+export async function exportPdf(
+  invoice: Invoice,
+  action: "download" | "share" | "print",
+) {
+  const response = await fetch(`${base}/api/v1/invoices/${invoice.id}/pdf`, {
+    signal: AbortSignal.timeout(30000),
+  });
+  if (!response.ok) {
+    const e = await response.json().catch(() => null);
+    throw new Error(
+      e?.message ?? "PDF export failed. Try again; your invoice is unchanged.",
+    );
+  }
+  const blob = await response.blob();
+  const file = new File(
+    [blob],
+    `invoice-${invoice.invoice_number_display}.pdf`,
+    { type: "application/pdf" },
+  );
+  if (action === "share") {
+    if (!navigator.canShare?.({ files: [file] }))
+      throw new Error(
+        "File sharing is unavailable in this browser. Use Download PDF instead.",
+      );
+    await navigator.share({
+      files: [file],
+      title: `Invoice ${invoice.invoice_number_display}`,
+    });
+    return;
+  }
+  const url = URL.createObjectURL(blob);
+  if (action === "print") {
+    const win = window.open(url);
+    if (!win) {
+      URL.revokeObjectURL(url);
+      throw new Error("Allow popups to open the PDF for printing.");
+    }
+    win.addEventListener("load", () => win.print());
+  } else {
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = file.name;
+    link.click();
+  }
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
 }

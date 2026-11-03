@@ -7,7 +7,10 @@
 - Architecture: `codebase-design`, `code-simplification`.
 - Product design: `prototype`.
 - Testing: `tdd`, `verification-before-completion`, `webapp-testing`.
-- UX: `web-design-guidelines`, `frontend-design`.
+- UX: `ui-design`, `web-design-guidelines`, `frontend-design`.
+- For substantial UI work, load `ui-design` before implementation. Apply its
+  task-first layout, hierarchy, redundancy, interaction-state, responsive, and
+  visual-review checks; use the other UX skills as supporting guidance.
 - Security: `security-review`.
 - Keep these skills local to this repository; do not install or link them
   into user-wide skill directories or other projects.

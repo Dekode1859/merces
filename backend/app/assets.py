@@ -25,6 +25,36 @@ class AssetMetadata(BaseModel):
     created_at: datetime
 
 
+def normalize_image(content_type, content):
+    try:
+        image = Image.open(BytesIO(content))
+        expected = "PNG" if content_type == "image/png" else "JPEG"
+        if image.format != expected:
+            raise ValueError("Image content and Content-Type disagree")
+        width, height = image.size
+        if width > 4096 or height > 4096 or width * height > 16_000_000:
+            raise ValueError("Image dimensions exceed the supported limit")
+        image.load()
+        image = image.convert("RGBA" if expected == "PNG" else "RGB")
+        output = BytesIO()
+        image.save(output, format=expected)
+        content = output.getvalue()
+    except (
+        UnidentifiedImageError,
+        OSError,
+        ValueError,
+        Image.DecompressionBombError,
+    ) as error:
+        raise ApiError(
+            422,
+            "INVALID_IMAGE",
+            "Upload a valid PNG or JPEG no larger than 4096 pixels on either side.",
+        ) from error
+    if len(content) > MAX_ASSET_SIZE:
+        raise ApiError(413, "ASSET_TOO_LARGE", "Images must be at most 5 MiB.")
+    return content, width, height
+
+
 class AssetRepository:
     def __init__(self, database):
         self.database = database
@@ -47,32 +77,7 @@ class AssetRepository:
                     )
 
     def upload(self, account, purpose, content_type, content):
-        try:
-            image = Image.open(BytesIO(content))
-            expected = "PNG" if content_type == "image/png" else "JPEG"
-            if image.format != expected:
-                raise ValueError("Image content and Content-Type disagree")
-            width, height = image.size
-            if width > 4096 or height > 4096 or width * height > 16_000_000:
-                raise ValueError("Image dimensions exceed the supported limit")
-            image.load()
-            image = image.convert("RGBA" if expected == "PNG" else "RGB")
-            output = BytesIO()
-            image.save(output, format=expected)
-            content = output.getvalue()
-        except (
-            UnidentifiedImageError,
-            OSError,
-            ValueError,
-            Image.DecompressionBombError,
-        ) as error:
-            raise ApiError(
-                422,
-                "INVALID_IMAGE",
-                "Upload a valid PNG or JPEG no larger than 4096 pixels on either side.",
-            ) from error
-        if len(content) > MAX_ASSET_SIZE:
-            raise ApiError(413, "ASSET_TOO_LARGE", "Images must be at most 5 MiB.")
+        content, width, height = normalize_image(content_type, content)
         with self.database.connect() as connection:
             return connection.execute(
                 "INSERT INTO invoicing.assets (id, account_id, purpose, "

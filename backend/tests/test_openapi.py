@@ -24,10 +24,10 @@ def test_documented_profile_example_runs_and_responses_match_the_public_schema(
         saved = client.put(PATH, json=example, headers=headers)
         assert saved.status_code == 200
         registry = Registry().with_resource(
-            "urn:invoice-api",
+            "urn:merces-api",
             Resource.from_contents(spec, default_specification=DRAFT202012),
         )
-        schema = {"$ref": "urn:invoice-api#/components/schemas/IssuerProfile"}
+        schema = {"$ref": "urn:merces-api#/components/schemas/IssuerProfile"}
         Draft202012Validator(
             schema, registry=registry, format_checker=FormatChecker()
         ).validate(saved.json())
@@ -36,7 +36,7 @@ def test_documented_profile_example_runs_and_responses_match_the_public_schema(
             PATH, json={"account_id": "caller-owned"}, headers=headers
         )
         assert invalid.status_code == 422
-        error_schema = {"$ref": "urn:invoice-api#/components/schemas/ErrorResponse"}
+        error_schema = {"$ref": "urn:merces-api#/components/schemas/ErrorResponse"}
         Draft202012Validator(error_schema, registry=registry).validate(invalid.json())
         documented_error = operations["patch"]["responses"]["422"]
         assert documented_error["content"]["application/json"]["schema"] == {

@@ -1,0 +1,219 @@
+import { useState } from "react";
+import { Field } from "./ui";
+
+import { DEVELOPMENT_MODE, validateAuth, validateOtp } from "./auth-model";
+export function Auth({
+  mode,
+  navigate,
+  complete,
+}: {
+  mode: "login" | "signup" | "otp";
+  navigate: (path: string) => void;
+  complete: () => void;
+}) {
+  const [email, setEmail] = useState(""),
+    [password, setPassword] = useState(""),
+    [confirmation, setConfirmation] = useState(""),
+    [otp, setOtp] = useState(""),
+    [errors, setErrors] = useState<Record<string, string>>({});
+  return (
+    <div className="auth-page">
+      <a className="brand" href="#/">
+        {" "}
+        <span className="brand-mark" aria-hidden="true">
+          m.
+        </span>{" "}
+        merces
+      </a>
+      <section className="auth-card">
+        <div className="step-label">
+          {mode === "otp" ? "02 / Verify your email" : "01 / Your account"}
+        </div>
+        <h1>
+          {mode === "signup"
+            ? "Make room for your work."
+            : mode === "otp"
+              ? "Check your inbox."
+              : "Welcome back."}
+        </h1>
+        <p>
+          {mode === "otp"
+            ? "Enter the six-digit code sent to your email."
+            : mode === "signup"
+              ? "Create your account to start invoicing."
+              : "Log in to your invoice workspace."}
+        </p>
+        <form
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault();
+            const found =
+              mode === "otp"
+                ? validateOtp(otp)
+                : validateAuth(
+                    email,
+                    password,
+                    mode === "signup" ? confirmation : undefined,
+                  );
+            if (!DEVELOPMENT_MODE && Object.keys(found).length) {
+              setErrors(found);
+              return;
+            }
+            if (!DEVELOPMENT_MODE) {
+              setErrors({
+                form: "Sign-in is unavailable. Please try again later.",
+              });
+              return;
+            }
+            if (mode === "otp") complete();
+            else navigate("/otp");
+          }}
+        >
+          {mode === "otp" ? (
+            <Field
+              label="Verification code"
+              value={otp}
+              onChange={(e) =>
+                setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))
+              }
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              error={errors.otp}
+            />
+          ) : (
+            <>
+              <Field
+                label="Email address"
+                type="email"
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                error={errors.email}
+              />
+              <Field
+                label="Password"
+                type="password"
+                autoComplete={
+                  mode === "signup" ? "new-password" : "current-password"
+                }
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                error={errors.password}
+              />
+              {mode === "signup" && (
+                <Field
+                  label="Confirm password"
+                  type="password"
+                  autoComplete="new-password"
+                  value={confirmation}
+                  onChange={(e) => setConfirmation(e.target.value)}
+                  error={errors.confirmation}
+                />
+              )}
+            </>
+          )}
+          {errors.form && <p role="alert">{errors.form}</p>}
+          <button className="primary" type="submit">
+            {mode === "otp" ? "Continue to workspace" : "Continue"}{" "}
+            <span aria-hidden="true">→</span>
+          </button>
+        </form>
+        {mode !== "otp" && (
+          <p className="auth-switch">
+            {mode === "signup" ? "Already have an account?" : "New here?"}{" "}
+            <a href={mode === "signup" ? "#/login" : "#/signup"}>
+              {mode === "signup" ? "Log in" : "Create an account"}
+            </a>
+          </p>
+        )}
+      </section>
+      <p className="auth-foot">Less paperwork. More billable work.</p>
+    </div>
+  );
+}
+export function Landing() {
+  return (
+    <div className="landing">
+      <nav>
+        <a className="brand" href="#/">
+          <span className="brand-mark" aria-hidden="true">
+            m.
+          </span>{" "}
+          merces
+        </a>
+        <div className="actions">
+          <a className="button" href="#/login">
+            Log in
+          </a>
+          <a className="button primary" href="#/signup">
+            Sign up <span aria-hidden="true">↗</span>
+          </a>
+        </div>
+      </nav>
+      <main className="hero">
+        <section>
+          <p className="hero-kicker">For independent professionals</p>
+          <h1>
+            Your work.
+            <br />
+            Your invoice.
+            <br />
+            <em>All in order.</em>
+          </h1>
+          <p className="hero-description">
+            Turn your billable work into a clear, consistent invoice. Keep your
+            clients, invoices, and payments together.
+          </p>
+          <a className="button primary" href="#/signup">
+            Create your first invoice <span aria-hidden="true">→</span>
+          </a>
+          <div className="hero-details">
+            <span>Reusable client details</span>
+            <span>PDFs ready to send</span>
+            <span>Payment tracking</span>
+          </div>
+        </section>
+        <div className="hero-paper" aria-label="Example invoice">
+          <div className="paper-top">
+            <span className="brand-mark" aria-hidden="true">
+              m.
+            </span>
+            <span>
+              INVOICE
+              <br />
+              <b>001</b>
+            </span>
+          </div>
+          <div className="paper-parties">
+            <div>
+              <small>FROM</small>
+              <strong>Your independent practice</strong>
+            </div>
+            <div>
+              <small>BILL TO</small>
+              <strong>Your next great client</strong>
+            </div>
+          </div>
+          <div className="paper-line">
+            <span>Work well done</span>
+            <strong>₹24,000.00</strong>
+          </div>
+          <div className="paper-line">
+            <span>Consultation & strategy</span>
+            <strong>₹8,000.00</strong>
+          </div>
+          <div className="paper-total">
+            <span>Total due</span>
+            <strong>₹32,000.00</strong>
+          </div>
+          <p>Thank you for your business.</p>
+          <div className="paper-stamp">Ready to send ↗</div>
+        </div>
+      </main>
+      <footer className="landing-footer">
+        <span>A little less admin. A little more time.</span>
+        <span>Built around the way you work.</span>
+      </footer>
+    </div>
+  );
+}

@@ -3,7 +3,7 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-from app.main import app, create_app
+from app.main import create_app
 
 PATH = "/api/v1/issuer-profile"
 
@@ -27,7 +27,7 @@ def billing_profile():
 
 
 def test_billing_profile_requires_authentication():
-    with TestClient(app) as client:
+    with TestClient(create_app(database_url="", supabase_url="")) as client:
         response = client.get("/api/v1/issuer-profile")
 
     assert response.status_code == 401

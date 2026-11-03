@@ -1,7 +1,7 @@
 [project]
-name = "invoice-management-api"
+name = "merces-api"
 version = "0.1.0"
-description = "Application-owned API for the Invoice Management System"
+description = "Invoice management API for merces"
 requires-python = ">=3.13"
 dependencies = [
     "email-validator>=2.3.0",

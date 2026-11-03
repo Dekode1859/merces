@@ -1,4 +1,5 @@
 import os
+from contextlib import asynccontextmanager
 from typing import Annotated
 from uuid import UUID
 
@@ -22,31 +23,76 @@ from app.invoices.routes import invoice_router
 from app.invoices.service import InvoiceService
 from app.profiles.repository import PostgresProfiles, Profiles
 from app.profiles.schemas import IssuerInput, IssuerPatch, IssuerProfile
+from app.runtime import Runtime
 from app.workspace.repository import WorkspaceRepository
 from app.workspace.routes import workspace_router
 
 
 def create_app(
-    *, database_url: str | None = None, supabase_url: str | None = None
+    *,
+    database_url: str | None = None,
+    supabase_url: str | None = None,
+    runtime: Runtime | None = None,
 ) -> FastAPI:
-    application = FastAPI(title="Invoice Management API", version="0.1.0")
+    configuration_error = None
+    if runtime is None:
+        if database_url is not None or supabase_url is not None:
+            # Explicit dependency construction is used by contract/integration tests.
+            runtime = Runtime("production", database_url or "", supabase_url or "")
+        else:
+            try:
+                runtime = Runtime.environment(os.environ)
+            except RuntimeError as error:
+                configuration_error = str(error)
+                runtime = Runtime("unconfigured")
+
+    @asynccontextmanager
+    async def lifespan(application):
+        if configuration_error:
+            raise RuntimeError(configuration_error)
+        yield
+
+    application = FastAPI(title="merces API", version="0.1.0", lifespan=lifespan)
+    application.state.configuration_error = configuration_error
     application.add_exception_handler(ApiError, api_error_handler)
     application.add_exception_handler(RequestValidationError, validation_error_handler)
     application.add_exception_handler(HTTPException, http_error_handler)
-    database = PostgresDatabase(
-        database_url if database_url is not None else os.getenv("DATABASE_URL", "")
-    )
-    profiles: Profiles = PostgresProfiles(database)
-    accounts = WorkspaceRepository(database)
+    if runtime.mode == "development":
+        from app.development.identity import DevelopmentIdentityProvider
+        from app.development.repositories import (
+            LocalAssets,
+            LocalProfiles,
+            LocalWorkspace,
+        )
+        from app.development.storage import LocalStore
+
+        if not runtime.local_path or not runtime.subject or not runtime.signing_key:
+            raise RuntimeError(
+                "Development requires explicit storage and identity configuration."
+            )
+        store = LocalStore(runtime.local_path)
+        profiles: Profiles = LocalProfiles(store)
+        accounts = LocalWorkspace(store)
+        assets = LocalAssets(store)
+        invoices = store
+        verifier = DevelopmentIdentityProvider(runtime.signing_key, runtime.subject)
+        application.include_router(verifier.router())
+    else:
+        if runtime.local_path or runtime.subject or runtime.signing_key:
+            raise RuntimeError(
+                "Production refuses development storage and identity configuration."
+            )
+        database = PostgresDatabase(runtime.database_url)
+        profiles = PostgresProfiles(database)
+        accounts = WorkspaceRepository(database)
+        assets = AssetRepository(database)
+        invoices = InvoiceRepository(database)
+        verifier = SupabaseIdentityVerifier(runtime.supabase_url)
     application.state.accounts = accounts
-    application.include_router(asset_router(AssetRepository(database)))
+    application.state.identity_verifier = verifier
+    application.include_router(asset_router(assets))
     application.include_router(workspace_router(accounts))
-    application.include_router(
-        invoice_router(InvoiceService(InvoiceRepository(database)))
-    )
-    application.state.identity_verifier = SupabaseIdentityVerifier(
-        supabase_url if supabase_url is not None else os.getenv("SUPABASE_URL", "")
-    )
+    application.include_router(invoice_router(InvoiceService(invoices)))
     origins = [
         origin.strip()
         for origin in os.getenv("ALLOWED_ORIGINS", "").split(",")

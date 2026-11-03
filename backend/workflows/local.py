@@ -26,7 +26,7 @@ def local_api():
     admin_url = os.environ.get("TEST_DATABASE_URL")
     if not admin_url:
         raise RuntimeError("Set TEST_DATABASE_URL to a local CREATEDB test role.")
-    database_name = f"invoice_workflow_{uuid4().hex}"
+    database_name = f"merces_workflow_{uuid4().hex}"
     with psycopg.connect(admin_url, autocommit=True, connect_timeout=5) as connection:
         connection.execute(
             sql.SQL("CREATE DATABASE {}").format(sql.Identifier(database_name))
@@ -126,3 +126,32 @@ def running_server(application):
             thread.join(timeout=10)
             if thread.is_alive():
                 raise RuntimeError("Local HTTP API failed to stop.")
+
+
+@contextmanager
+def local_file_api():
+    """Explicit test environment with SQLite storage and signed local identities."""
+    import secrets
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+
+    from app.development.identity import DevelopmentIdentityProvider
+    from app.runtime import Runtime
+
+    with TemporaryDirectory(prefix="merces_local_workflow_") as directory:
+        runtime = Runtime.environment(
+            {
+                "APP_MODE": "development",
+                "DEV_DATABASE_PATH": str(Path(directory) / "workspace.sqlite3"),
+                "DEV_ACCOUNT_ID": str(uuid4()),
+                "DEV_AUTH_SIGNING_KEY": secrets.token_urlsafe(48),
+            }
+        )
+
+        def token():
+            return DevelopmentIdentityProvider(
+                runtime.signing_key, str(uuid4())
+            ).issue()["access_token"]
+
+        with running_server(create_app(runtime=runtime)) as url:
+            yield url, token

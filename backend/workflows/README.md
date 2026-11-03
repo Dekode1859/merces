@@ -22,7 +22,7 @@ if ($LASTEXITCODE -eq 0) {
 ```
 
 The runner creates, migrates and removes its own randomly named
-`invoice_workflow_*` database. It starts Uvicorn and a local identity issuer with
+`merces_workflow_*` database. It starts Uvicorn and a local identity issuer with
 RSA-signed tokens and HTTP JWKS discovery. The application's normal signature
 verification, account mapping, repositories and PostgreSQL transactions run;
 there are no application dependency overrides or in-memory persistence substitutes.
@@ -130,3 +130,12 @@ Open the PDFs and inspect the first/middle/last pages of the long invoice, wrapp
 headers, tax labels, totals and payment details. Automated PDF text extraction
 does not establish visual quality; record that review separately. Local results
 do not verify hosted auth, deployment, tax-law compliance or complex-script fonts.
+
+
+## Same workflow with the local development adapters
+
+`uv run python -m workflows.run --storage local-sqlite` runs the same dataset and
+public HTTP operations against SQLite and a signed local JWT issuer. This explicit
+test option creates/removes an isolated temporary file; it never uses the interactive
+development workspace or a production database. The evidence identifies the selected
+storage/auth environment. PostgreSQL checks above remain independent integration evidence.
