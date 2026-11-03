@@ -32,14 +32,26 @@ class Runtime:
                 "or launch production with DATABASE_URL and SUPABASE_URL."
             )
         auth_mode = env.get(
-            "AUTH_MODE", "development" if mode == "development" else "oidc"
+            "AUTH_MODE",
+            "development"
+            if mode == "development" and env.get("DEV_ACCOUNT_ID")
+            else "oidc",
         )
         if auth_mode not in ("development", "oidc"):
             raise RuntimeError("AUTH_MODE must be development or oidc.")
         if mode == "production" and auth_mode != "oidc":
             raise RuntimeError("Production requires OIDC authentication.")
+        if mode == "production" and any(
+            value for name, value in env.items() if name.startswith("DEV_")
+        ):
+            raise RuntimeError("Production refuses DEV_* configuration.")
         backend = env.get(
-            "DATABASE_BACKEND", "sqlite" if mode == "development" else "postgresql"
+            "DATABASE_BACKEND",
+            "supabase-rest"
+            if env.get("SUPABASE_URL")
+            else "sqlite"
+            if mode == "development"
+            else "postgresql",
         )
         if backend not in ("sqlite", "postgresql", "supabase-rest"):
             raise RuntimeError("Unknown DATABASE_BACKEND.")
@@ -88,8 +100,6 @@ class Runtime:
         if mode == "production":
             if backend != "postgresql":
                 raise RuntimeError("Production requires PostgreSQL or Supabase REST.")
-            if any(value for key, value in env.items() if key.startswith("DEV_")):
-                raise RuntimeError("Production refuses DEV_* configuration.")
             if not env.get("DATABASE_URL"):
                 raise RuntimeError("Production requires DATABASE_URL.")
             return cls(

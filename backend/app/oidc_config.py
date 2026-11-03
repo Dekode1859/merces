@@ -39,7 +39,6 @@ class OidcConfig:
             "OIDC_ISSUER",
             "OIDC_CLIENT_ID",
             "OIDC_CLIENT_SECRET",
-            "OIDC_REDIRECT_URI",
             "FRONTEND_URL",
         )
         if any(not env.get(name) for name in required):
@@ -49,7 +48,9 @@ class OidcConfig:
         local = mode == "development"
         issuer = trusted_url(env["OIDC_ISSUER"], local=local)
         frontend = trusted_url(env["FRONTEND_URL"], local=local).rstrip("/")
-        redirect = trusted_url(env["OIDC_REDIRECT_URI"], local=local)
+        redirect = trusted_url(
+            env.get("OIDC_REDIRECT_URI", frontend + "/api/auth/callback"), local=local
+        )
         if urlsplit(frontend).path or urlsplit(frontend).query:
             raise RuntimeError(
                 "FRONTEND_URL must be an origin without a path or query."

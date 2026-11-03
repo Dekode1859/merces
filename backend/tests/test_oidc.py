@@ -235,6 +235,44 @@ def test_oidc_runtime_is_explicit_and_production_refuses_dev_identity():
         )
 
 
+@pytest.mark.parametrize("mode", ["development", "production"])
+def test_hosted_configuration_defaults_to_oidc_and_derived_callback(mode):
+    runtime = Runtime.environment(
+        {
+            "APP_MODE": mode,
+            "SUPABASE_URL": "https://example.supabase.co",
+            "SUPABASE_SECRET_KEY": "sb_secret_test",
+            "OIDC_ISSUER": "https://auth.example.com",
+            "OIDC_CLIENT_ID": "test-client",
+            "OIDC_CLIENT_SECRET": "test-secret",
+            "FRONTEND_URL": "https://example.com/",
+        }
+    )
+    assert runtime.database_backend == "supabase-rest"
+    assert runtime.auth_mode == "oidc"
+    assert runtime.oidc.redirect_uri == "https://example.com/api/auth/callback"
+    assert runtime.oidc.require_verified_email is True
+    assert runtime.oidc.session_ttl == 28800
+
+
+def test_explicit_callback_override_is_still_validated():
+    env = {
+        "OIDC_ISSUER": "https://auth.example.com",
+        "OIDC_CLIENT_ID": "test-client",
+        "OIDC_CLIENT_SECRET": "test-secret",
+        "FRONTEND_URL": "https://example.com",
+        "OIDC_REDIRECT_URI": "https://api.example.com/api/auth/callback",
+    }
+    assert (
+        OidcConfig.environment(env, "production").redirect_uri
+        == env["OIDC_REDIRECT_URI"]
+    )
+    with pytest.raises(RuntimeError, match="must end in"):
+        OidcConfig.environment(
+            {**env, "OIDC_REDIRECT_URI": "https://api.example.com/wrong"}, "production"
+        )
+
+
 def test_oidc_sessions_over_real_postgrest(rest_gateway):
     url, key = rest_gateway
     with oidc_provider() as provider:

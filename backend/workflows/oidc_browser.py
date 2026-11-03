@@ -18,17 +18,17 @@ def run():
             redirect = origin + "/api/auth/callback"
             provider.redirects.add(redirect)
             environment = {
-                k: v for k, v in os.environ.items() if not k.startswith("DEV_")
+                k: v
+                for k, v in os.environ.items()
+                if not k.startswith("DEV_")
+                and k not in ("AUTH_MODE", "DATABASE_BACKEND", "OIDC_REDIRECT_URI")
             }
             environment.update(
                 APP_MODE="development",
-                AUTH_MODE="oidc",
-                DATABASE_BACKEND="sqlite",
                 DEV_DATABASE_PATH=str(Path(directory) / "workspace.sqlite3"),
                 OIDC_ISSUER=provider.url,
                 OIDC_CLIENT_ID=CLIENT_ID,
                 OIDC_CLIENT_SECRET=CLIENT_SECRET,
-                OIDC_REDIRECT_URI=redirect,
                 FRONTEND_URL=origin,
             )
             with patch.dict(os.environ, environment, clear=True):

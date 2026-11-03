@@ -8,16 +8,16 @@ is needed.
 
 ## Run after pytest
 
-From `backend/`, configure the existing ignored `.env.test` using
-`.env.test.example`. `TEST_DATABASE_URL` must reference a local PostgreSQL test
+From `backend/`, configure the existing ignored `.env` using
+`.env.example`. `TEST_DATABASE_URL` must reference a local PostgreSQL test
 role with CREATEDB permission. No production database is needed. Use the existing
 backend README's WSL PostgreSQL startup instructions if necessary.
 
 ```powershell
 uv sync --locked
-uv run --env-file .env.test pytest -q --tb=short
+uv run --env-file .env pytest -q --tb=short
 if ($LASTEXITCODE -eq 0) {
-    uv run --env-file .env.test python -m workflows.run
+    uv run --env-file .env python -m workflows.run
 }
 ```
 
@@ -140,7 +140,7 @@ development workspace or a production database. The evidence identifies the sele
 storage/auth environment. PostgreSQL checks above remain independent integration evidence.
 # OIDC browser workflow
 
-For the hosted Casdoor preview, use `.env.oidc.example` and follow
+For the hosted Casdoor preview, use `.env.example` and follow
 [authentication setup](../AUTHENTICATION.md). For isolated browser tests, run
 `uv run python -m workflows.oidc_browser` and target port 5187 with
 `MERCES_OIDC_TEST=1`. Its loopback identity provider is test-only and never used

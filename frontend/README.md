@@ -9,21 +9,23 @@ The frontend uses the same V1 endpoints and invoice service in both environments
 
 ## Local development
 
-Install frontend dependencies with `npm ci`. Create `backend/.env.development.local` from `backend/.env.development.example`. Set all four values explicitly:
+Install frontend dependencies with `npm ci`. Create `backend/.env` from `backend/.env.example`. Select SQLite and development authentication explicitly:
 
 ```dotenv
 APP_MODE=development
-DEV_DATABASE_PATH="Q:/Projects/merces/.local/workspace.sqlite3"
+AUTH_MODE=development
+DATABASE_BACKEND=sqlite
+DEV_DATABASE_PATH="Q:/Projects/Invoice gen/.local/workspace.sqlite3"
 DEV_ACCOUNT_ID=<a UUID>
 DEV_AUTH_SIGNING_KEY=<a random secret of at least 32 bytes>
 ```
 
-Use an absolute path and quote paths containing spaces. The configuration and `.local/` storage are ignored by Git. This workspace already has its own ignored configuration; credentials are not committed. No PostgreSQL server, external auth account, or migration is needed for this mode.
+Leave `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, and `DATABASE_URL` empty/commented for SQLite. Use an absolute path and quote paths containing spaces. The configuration and `.local/` storage are ignored by Git. This workspace already has its own ignored configuration; credentials are not committed. No PostgreSQL server, external auth account, or migration is needed for this mode.
 
 From `backend/`:
 
 ```powershell
-uv run --env-file .env.development.local python -m workflows.frontend
+uv run --env-file .env python -m workflows.frontend
 ```
 
 Open http://127.0.0.1:5173. The launcher starts the API and Vite on loopback. Stop it with Ctrl+C. Data stays in the explicitly configured SQLite file across API/website restarts. To start a separate empty workspace, stop the launcher and explicitly configure a different SQLite file path. Nothing is created when mode/configuration is missing.
@@ -46,7 +48,11 @@ Configure the API from `backend/.env.example`, including OIDC settings and
 Supabase REST credentials. Production rejects `DEV_*` settings. Invalid
 configuration fails startup. Proxy `/api` to FastAPI at the frontend origin.
 
-For a frontend production build:
+The launcher passes `backend/.env` to Vite. For standalone frontend commands, use
+`uv run --env-file ../backend/.env --no-project npm.cmd run dev` from `frontend/`
+(or `build` / `test:e2e`). There is no separate frontend example.
+
+For a frontend production build using shell settings:
 
 ```powershell
 $env:APP_MODE='production'
@@ -80,4 +86,4 @@ From `backend/`, the original dataset can exercise every documented operation wi
 uv run python -m workflows.run --storage local-sqlite
 ```
 
-PostgreSQL regression tests remain separate and use `.env.test`. `npm run contracts` regenerates frontend types from the checked-in backend OpenAPI export.
+PostgreSQL regression tests remain separate and use `.env`. `npm run contracts` regenerates frontend types from the checked-in backend OpenAPI export.

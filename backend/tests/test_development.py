@@ -48,7 +48,7 @@ def headers(runtime, subject=None):
     [
         ({}, "APP_MODE"),
         ({"APP_MODE": "staging"}, "APP_MODE"),
-        ({"APP_MODE": "development"}, "Development requires"),
+        ({"APP_MODE": "development"}, "Local OIDC requires"),
         ({"APP_MODE": "production"}, "Production requires"),
         (
             {"APP_MODE": "production", "DEV_DATABASE_PATH": "anything"},

@@ -4,11 +4,11 @@ Implemented from the [Casdoor / OIDC brief](https://app.notion.com/p/40de619fcae
 
 ## Hosted setup
 
-Copy `.env.oidc.example` to ignored `.env.oidc.local`, populate server-only credentials, and register the exact callback in Casdoor. Current preview: `http://127.0.0.1:5186/api/auth/callback`.
+Copy `.env.example` to ignored `.env` and set `APP_MODE=development`, populate Supabase/OIDC credentials, and leave `DEV_*` commented. OIDC and REST storage are selected from those inputs. Set `FRONTEND_URL=http://127.0.0.1:5186`; the derived callback is `http://127.0.0.1:5186/api/auth/callback`. Register that exact callback in Casdoor.
 
 ```powershell
-uv run --env-file .env.oidc.local python -m app.migrate
-uv run --env-file .env.oidc.local python -m workflows.frontend --port 5186
+uv run --env-file .env python -m app.migrate
+uv run --env-file .env python -m workflows.frontend --port 5186
 ```
 
 The issuer is `https://auth.dekode.live`; discovery must advertise that exact issuer and HTTPS endpoints. Production uses `.env.example`, `APP_MODE=production`, `AUTH_MODE=oidc`, HTTPS frontend/callback origins and no `DEV_*` settings. Proxy `/api` to FastAPI at the frontend origin. Exclude callback query parameters from reverse-proxy logs; Uvicorn redacts its own callback access logs.

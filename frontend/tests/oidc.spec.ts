@@ -38,6 +38,7 @@ test("OIDC redirects, durable session, scoped data, CSRF and logout across tabs"
   await other.goto("/#/clients");
   await expect(other.getByRole("button", { name: title, exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Log out", exact: true }).click();
+  await expect(page).toHaveURL(/\/#\/$/);
   await expect(page.getByRole("button", { name: "Log out", exact: true })).not.toBeVisible();
   await expect(other.getByRole("button", { name: title, exact: true })).not.toBeVisible();
   expect((await page.request.get("/api/v1/me")).status()).toBe(401);
@@ -48,6 +49,7 @@ test("OIDC redirects, durable session, scoped data, CSRF and logout across tabs"
   await expect(page.getByRole("button", { name: title, exact: true })).not.toBeVisible();
   expect((await page.request.get(`/api/v1/clients/${client.id}`)).status()).toBe(404);
   await page.getByRole("button", { name: "Log out", exact: true }).click();
+  await expect(page).toHaveURL(/\/#\/$/);
   await login(page, "alice");
   expect((await (await page.request.get("/api/v1/me")).json()).id).toBe(me.id);
   await page.getByRole("link", { name: "Clients", exact: true }).click();

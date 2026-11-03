@@ -1,4 +1,4 @@
-"""Run with: uv run --env-file .env.test python -m workflows.run"""
+"""Run with: uv run --env-file .env python -m workflows.run"""
 
 import argparse
 import hashlib

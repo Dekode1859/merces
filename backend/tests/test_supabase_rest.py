@@ -35,6 +35,21 @@ def test_rest_runtime_needs_no_sql_connection_or_sqlite_path():
         assert client.get("/api/v1/me").status_code == 401
 
 
+def test_rest_storage_is_selected_from_project_configuration():
+    env = rest_environment()
+    env.pop("DATABASE_BACKEND")
+    runtime = Runtime.environment(env)
+    assert runtime.database_backend == "supabase-rest"
+    assert runtime.auth_mode == "development"
+
+
+def test_incomplete_rest_configuration_does_not_select_local_storage():
+    env = rest_environment(SUPABASE_SECRET_KEY="")
+    env.pop("DATABASE_BACKEND")
+    with pytest.raises(RuntimeError, match="SUPABASE_SECRET_KEY"):
+        Runtime.environment(env)
+
+
 @pytest.mark.parametrize(
     "changes",
     [

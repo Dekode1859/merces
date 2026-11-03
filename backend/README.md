@@ -4,10 +4,10 @@ Backend implementation of the accepted v1 [Notion workflows](https://app.notion.
 
 ## Local development without hosted services
 
-Set `APP_MODE=development`, an absolute `DEV_DATABASE_PATH` ending in `.sqlite3`, a UUID `DEV_ACCOUNT_ID`, and a random `DEV_AUTH_SIGNING_KEY` of at least 32 bytes in the ignored `.env.development.local` (see `.env.development.example`). Quote paths containing spaces. Start the whole workspace with:
+Copy `.env.example` to ignored `.env`, select `APP_MODE=development`, `AUTH_MODE=development`, `DATABASE_BACKEND=sqlite`, and set an absolute `DEV_DATABASE_PATH` ending in `.sqlite3`, a UUID `DEV_ACCOUNT_ID`, and a random `DEV_AUTH_SIGNING_KEY` of at least 32 bytes in `.env`. Leave `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, and `DATABASE_URL` empty/commented for SQLite. Quote paths containing spaces. Start the whole workspace with:
 
 ```powershell
-uv run --env-file .env.development.local python -m workflows.frontend
+uv run --env-file .env python -m workflows.frontend
 ```
 
 This uses a persistent SQLite file and a local signed-token issuer. Every protected route still requires a valid bearer token; Vite obtains and renews it server-side using the issuer's service credential. Existing service validation and account filtering remain active. No PostgreSQL or hosted auth account is needed for this development mode. See [the frontend guide](../frontend/README.md).
@@ -134,20 +134,20 @@ Body: {code, message, errors?: [{path, code, message}]}. Statuses: 400 malformed
 
 For the separate dataset-driven HTTP walkthrough and reviewable PDF evidence,
 see [the workflow guide](workflows/README.md). Run it after pytest with
-`uv run --env-file .env.test python -m workflows.run`. It needs only local
+`uv run --env-file .env python -m workflows.run`. It needs only local
 PostgreSQL and the development dependencies; a hosted auth account is not needed.
 
-Configure a local PostgreSQL LOGIN/CREATEDB role in the ignored .env.test (see .env.test.example). Each integration test creates/drops only its own randomly named merces_test_* database and applies real migrations. Missing configuration fails explicitly, with no skipped persistence checks or in-memory fallback.
+Set `TEST_DATABASE_URL` in the shared ignored `.env` to a local PostgreSQL LOGIN/CREATEDB role (see `.env.example`). Each integration test creates/drops only its own randomly named merces_test_* database and applies real migrations. Missing configuration fails explicitly, with no skipped persistence checks or in-memory fallback.
 
 ~~~powershell
-uv run --env-file .env.test pytest -q --tb=short
+uv run --env-file .env pytest -q --tb=short
 uv run ruff check .
 uv run ruff format --check .
 uv lock --check
 uv run python -m app.export_openapi
 ~~~
 
-The current local test instance uses Ubuntu WSL PostgreSQL. Restart it with wsl -d Ubuntu -u root -- pg_ctlcluster 16 main start and keep a WSL terminal open while Windows tests run. If the IP changes, update .env.test using wsl -d Ubuntu -- hostname -I.
+The current local test instance uses Ubuntu WSL PostgreSQL. Restart it with wsl -d Ubuntu -u root -- pg_ctlcluster 16 main start and keep a WSL terminal open while Windows tests run. If the IP changes, update .env using wsl -d Ubuntu -- hostname -I.
 
 Tests use genuine SQL constraints/transactions/locks. Only the external identity issuer is substituted, through a local JWKS server and real signatures; production verification, mapping and logic run normally. Tests cover concurrent saves/issuance, forced storage failure after numbering, rollback/retry, ownership across all routes, snapshots, monetary examples, INR reporting, images and multi-page PDFs. The entire workflow also runs through a real Uvicorn HTTP socket. See [the workflow guide](workflows/README.md); coverage percentages are not acceptance evidence.
 

@@ -5,7 +5,9 @@ import { defineConfig, loadEnv } from "vite";
 export default defineConfig(({ command, mode }) => {
   const env = { ...loadEnv(mode, process.cwd(), ""), ...process.env };
   const development = env.APP_MODE === "development";
-  const localIdentity = development && env.AUTH_MODE !== "oidc";
+  const authMode = env.AUTH_MODE ?? (development && env.DEV_ACCOUNT_ID ? "development" : "oidc");
+  const databaseBackend = env.DATABASE_BACKEND ?? (env.SUPABASE_URL ? "supabase-rest" : "sqlite");
+  const localIdentity = development && authMode === "development";
   if (!["development", "production"].includes(env.APP_MODE ?? "")) {
     throw new Error(
       "APP_MODE must be explicitly set to development or production.",
@@ -23,7 +25,7 @@ export default defineConfig(({ command, mode }) => {
   if (
     localIdentity &&
     [
-      ...(env.DATABASE_BACKEND === "supabase-rest" ? [] : ["DEV_DATABASE_PATH"]),
+      ...(databaseBackend === "supabase-rest" ? [] : ["DEV_DATABASE_PATH"]),
       "DEV_ACCOUNT_ID",
       "DEV_AUTH_SIGNING_KEY",
     ].some((key) => !env[key])

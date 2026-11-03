@@ -7,21 +7,37 @@ Implementation follows the [Notion project](https://app.notion.com/p/3e0e619fcae
 - `backend/`: FastAPI invoice service, signed authentication, account-scoped storage, finalization and PDF generation.
 - `frontend/`: React/Vite workspace with Home, Clients, Invoices, draft editing, payment tracking and profiles/settings.
 
+## Environment configuration
+
+[backend/.env.example](backend/.env.example) is the single template for backend,
+frontend, migrations, and tests. Copy it to ignored `backend/.env` and follow its
+configuration notes. It starts with development/OIDC/Supabase inputs; fill the
+required values and enable only the sections for your intended setup. Existing populated
+local env files are unchanged; do not overwrite one without preserving its values.
+
+The backend does not load `.env` automatically. Use `uv run --env-file .env`
+from `backend/`; the workspace launcher passes those values to Vite. For a
+standalone frontend command, run `uv run --env-file ../backend/.env --no-project
+npm run dev` from `frontend/` (or replace `dev` with `build` or `test:e2e`).
+A production build requires production settings with no nonempty `DEV_*` values.
+Existing frontend dotenv files can still supply Vite values; migrate their values
+to the shared file when switching. Authentication, storage, and callback defaults are derived from the supplied configuration.
+
 ## Start local development
 
 Requires Python 3.13, uv and Node.js/npm. No PostgreSQL server or hosted auth provider is needed.
 
-Install dependencies with `uv sync --locked` in `backend/` and `npm ci` in `frontend/`. Configure the ignored `backend/.env.development.local` from [the example](backend/.env.development.example), explicitly setting:
+Install dependencies with `uv sync --locked` in `backend/` and `npm ci` in `frontend/`. Configure the ignored `backend/.env` from [the example](backend/.env.example), explicitly setting:
 
-- `APP_MODE=development`
+- `APP_MODE=development`, `AUTH_MODE=development`, `DATABASE_BACKEND=sqlite`
 - `DEV_DATABASE_PATH`: absolute SQLite file path, quoted if it contains spaces
 - `DEV_ACCOUNT_ID`: a UUID
 - `DEV_AUTH_SIGNING_KEY`: a random secret of at least 32 bytes
 
-This workspace has a local configuration already. From `backend/`:
+Leave `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, and `DATABASE_URL` empty/commented for SQLite. From `backend/`:
 
 ```powershell
-uv run --env-file .env.development.local python -m workflows.frontend
+uv run --env-file .env python -m workflows.frontend
 ```
 
 Open http://127.0.0.1:5173. Development login/sign-up and OTP permit blank inputs. The local authentication service supplies renewable signed tokens; every protected API operation still verifies authentication and filters by the resolved account. Data stays in the configured SQLite file across restarts. Missing mode/configuration prevents startup. See [frontend setup and verification](frontend/README.md).
@@ -36,7 +52,7 @@ Account-scoped caches and pooled REST connections speed up repeated navigation.
 The [Casdoor/OIDC guide](backend/AUTHENTICATION.md) covers implemented login,
 revocable sessions and permanent internal account ownership.
 
-Populate `backend/.env` from `.env.supabase.example`, then from `backend/`:
+Configure `backend/.env` with Supabase credentials and the optional development identity entries (including both development account UUIDs), then from `backend/`:
 
 ```powershell
 uv run --env-file .env python -m app.migrate
@@ -67,7 +83,7 @@ uv run ruff check .
 uv run ruff format --check .
 ```
 
-The PostgreSQL integration suite is independent: configure `.env.test` as described in the backend guide, then run `uv run --env-file .env.test pytest -q --tb=short`. Missing PostgreSQL configuration fails explicitly; those tests never silently select SQLite.
+The PostgreSQL integration suite is independent: configure `.env` as described in the backend guide, then run `uv run --env-file .env pytest -q --tb=short`. Missing PostgreSQL configuration fails explicitly; those tests never silently select SQLite.
 
 For browser tests, launch a dedicated local test workspace, then from `frontend/`:
 

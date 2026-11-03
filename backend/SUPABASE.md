@@ -6,8 +6,10 @@ refresh integration remain a separate phase.
 
 ## Configure and run
 
-From `backend/`, copy `.env.supabase.example` to ignored `.env` (or another local
-env file) and populate:
+From `backend/`, copy `.env.example` to ignored `.env` (or another local
+env file). Select `APP_MODE=development`, `AUTH_MODE=development`, and
+`DATABASE_BACKEND=supabase-rest`; leave `DEV_DATABASE_PATH` commented. Enable
+the development identity entries and populate:
 
 - `SUPABASE_URL`: project HTTPS origin, without `/rest/v1`.
 - `SUPABASE_SECRET_KEY`: backend-only `sb_secret_…` key. Never use a `VITE_` name.
@@ -135,7 +137,7 @@ performance has not been load-tested.
 The existing PostgreSQL suite still runs without Supabase:
 
 ```powershell
-uv run --env-file .env.test pytest -q --tb=short
+uv run --env-file .env pytest -q --tb=short
 ```
 
 Run the same API tests through a native [PostgREST release](https://github.com/PostgREST/postgrest/releases),
@@ -143,7 +145,7 @@ against disposable local PostgreSQL databases:
 
 ```powershell
 $env:TEST_POSTGREST_BINARY='C:/path/to/postgrest.exe'
-uv run --env-file .env.test pytest -q --data-backend rest --tb=short
+uv run --env-file .env pytest -q --data-backend rest --tb=short
 ```
 
 `TEST_DATABASE_URL` must be a local PostgreSQL connection with CREATEDB privileges.
