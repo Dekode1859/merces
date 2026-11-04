@@ -1,16 +1,15 @@
-// Keep browser cookies and CSRF requests on the Pages origin; credentials stay
-// in FastAPI. API_ORIGIN is the HTTPS Coolify origin for this Pages environment.
+// The browser uses its own /api path so OIDC cookies remain on the Pages origin.
+// APP_MODE is the same Pages variable used by the build and the Function runtime.
+const apiOrigins = {
+  staging: "https://staging-merces-api.dekode.live",
+  production: "https://merces-api.dekode.live",
+};
+
 export async function onRequest({ request, env }) {
-  let target;
-  try {
-    target = new URL(env.API_ORIGIN);
-    if (
-      target.protocol !== "https:" || target.username || target.password ||
-      target.pathname !== "/" || target.search || target.hash
-    ) throw new Error("Invalid API origin");
-  } catch {
-    return failure(503, "API_NOT_CONFIGURED", "The API origin is not configured.");
+  if (!Object.hasOwn(apiOrigins, env.APP_MODE)) {
+    return failure(503, "API_NOT_CONFIGURED", "APP_MODE must be staging or production.");
   }
+  const target = new URL(apiOrigins[env.APP_MODE]);
 
   const incoming = new URL(request.url);
   if (target.origin === incoming.origin) {

@@ -4,6 +4,7 @@ import json
 import subprocess
 import sys
 import time
+from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 
@@ -100,5 +101,25 @@ def check_image(image, mode):
 
 if __name__ == "__main__":
     image = sys.argv[1] if len(sys.argv) > 1 else "merces-api:check"
+    packaged = json.loads(
+        docker(
+            "run",
+            "--rm",
+            image,
+            "python",
+            "-c",
+            "from pathlib import Path; import app.migrate, json; "
+            "print(json.dumps(sorted(p.name for p in "
+            "Path('/app/supabase/migrations').glob('*.sql'))))",
+        )
+    )
+    expected = sorted(
+        path.name
+        for path in (Path(__file__).resolve().parents[1] / "supabase/migrations").glob(
+            "*.sql"
+        )
+    )
+    assert expected and packaged == expected, "Image migration files differ from source"
+    print(f"PASS: migration command and all {len(expected)} SQL files are packaged")
     for mode in ("staging", "production"):
         check_image(image, mode)
