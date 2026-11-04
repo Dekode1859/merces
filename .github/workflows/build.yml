@@ -52,5 +52,5 @@ jobs:
         working-directory: backend
       - run: uv run pytest -q tests/test_deployment.py tests/test_development.py
         working-directory: backend
-      - run: docker build --tag merces-api:check backend
+      - run: docker build --file backend/Dockerfile --tag merces-api:check .
       - run: python backend/scripts/check_image.py merces-api:check

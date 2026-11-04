@@ -9,10 +9,11 @@ ENV PYTHONUNBUFFERED=1
 ENV APP_MODE=production
 ENV WEB_CONCURRENCY=2
 
-COPY pyproject.toml uv.lock .python-version ./
+COPY backend/pyproject.toml backend/uv.lock backend/.python-version ./
 RUN uv sync --locked --no-dev
-COPY app ./app
-COPY supabase/migrations ./supabase/migrations
+COPY backend/app ./app
+# Package schema files for `python -m app.migrate`; no database runs at build time.
+COPY backend/supabase/migrations ./supabase/migrations
 
 RUN useradd --uid 10001 --no-create-home app
 USER app

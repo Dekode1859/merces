@@ -47,7 +47,18 @@ SQLite transactions preserve revision checks, numbering, idempotency, immutable 
 Use root directory `frontend`, build command `npm run build:pages`, and output
 `dist`. Node is pinned in `.node-version`. Set build variable `APP_MODE=staging`
 or `production`; both produce optimized builds with real OIDC authentication.
-Set runtime binding `API_ORIGIN` to that environment's HTTPS Coolify API origin.
+The same `APP_MODE` variable is available to the Pages Function at runtime.
+The browser calls `/api` on its own origin; the Function selects its upstream:
+
+| APP_MODE | Frontend custom domain | API upstream |
+| --- | --- | --- |
+| staging | `https://staging-merces.dekode.live` | `https://staging-merces-api.dekode.live` |
+| production | `https://merces.dekode.live` | `https://merces-api.dekode.live` |
+
+This mapping is in `functions/api/[[path]].js`. `API_ORIGIN` is no longer read;
+remove it from Pages settings. Unknown/missing APP_MODE fails closed. Configure
+the frontend custom domains separately in Cloudflare Pages and set each API's
+FRONTEND_URL to the matching frontend origin for OIDC/CSRF.
 Leave `VITE_API_BASE_URL` unset. Pages Functions proxy only `/api` requests;
 static frontend assets remain on the CDN. Cookies, CSRF Origin headers and OIDC
 redirects pass through the proxy, and API responses are never cached.

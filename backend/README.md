@@ -153,8 +153,8 @@ Tests use genuine SQL constraints/transactions/locks. Only the external identity
 
 ## Deployment
 
-Coolify uses the repository Dockerfile with Base Directory `/backend`, Dockerfile
-Location `/Dockerfile`, and port `8000`. No Compose file is needed. Set variables
+Coolify uses the repository Dockerfile with Base Directory `/`, Dockerfile
+Location `/backend/Dockerfile`, and port `8000`. Docker COPY paths are relative to this repository-root build context. No Compose file is needed. Set variables
 as runtime-only; do not expose credentials as build arguments. Use
 `APP_MODE=staging` or `production`, Supabase and OIDC credentials from `.env.example`,
 and the exact HTTPS Pages origin as `FRONTEND_URL`. The image defaults to two
@@ -171,7 +171,7 @@ storage and development identities.
 From the repository root, with a separate populated staging env file:
 
 ```powershell
-docker build -t merces-api:check backend
+docker build -f backend/Dockerfile -t merces-api:check .
 python backend/scripts/check_image.py merces-api:check
 docker run --rm --env-file PATH_TO_STAGING_ENV merces-api:check python -m app.migrate
 docker run --rm --restart=no --env-file PATH_TO_STAGING_ENV -p 8000:8000 merces-api:check
