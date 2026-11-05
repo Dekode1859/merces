@@ -35,8 +35,8 @@ async function createClient(page: Page, name: string) {
   await form.getByLabel("Display name").fill(name);
   await form.getByLabel("Email", { exact: true }).fill("accounts@example.com");
   await form.getByLabel("Address line 1").fill("8 Example Road");
-  await form.getByLabel("City", { exact: true }).fill("Mumbai");
-  await form.getByLabel("State", { exact: true }).fill("Maharashtra");
+  await form.getByLabel("State / Union territory", { exact: true }).selectOption("Maharashtra");
+  await form.getByLabel("City", { exact: true }).selectOption({ label: "Mumbai" });
   await form.getByRole("button", { name: "Save client", exact: true }).click();
   await expect(form).not.toBeVisible();
   await page.getByLabel("Search clients", { exact: true }).fill(name);
@@ -111,12 +111,13 @@ test("guest routing, blank auth, profile, client, invoice, PDF and payment over 
   await page.getByLabel("Your name").fill("Alex");
   await page.getByLabel("Display name").fill("Independent Studio");
   await page.getByLabel("Address line 1").fill("12 Studio Road");
-  await page.getByLabel("City", { exact: true }).fill("Mumbai");
-  await page.getByLabel("State", { exact: true }).fill("Maharashtra");
+  await page.getByLabel("State / Union territory", { exact: true }).selectOption("Maharashtra");
+  await page.getByLabel("City", { exact: true }).selectOption({ label: "Mumbai" });
   await page
     .getByRole("button", { name: "Save billing profile", exact: true })
     .click();
   await expect(page.getByText("Billing and tax profiles saved.")).toBeVisible();
+  await expect(page.locator(".account-row strong")).toHaveText("Alex");
   const name = `Acme ${Date.now()}`;
   await createClient(page, name);
   await page
@@ -128,7 +129,6 @@ test("guest routing, blank auth, profile, client, invoice, PDF and payment over 
   await expect(
     page.getByRole("combobox", { name: "Client", exact: true }),
   ).toHaveText(name);
-  await page.getByRole("button", { name: "+ Add service" }).click();
   await page
     .getByLabel("Description", { exact: true })
     .fill("Design consultation");
@@ -173,6 +173,7 @@ test("guest routing, blank auth, profile, client, invoice, PDF and payment over 
     .click();
   await expect(page).toHaveURL(/\/invoices$/);
   await page.getByRole("link", { name: "Home", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Hello, Alex." })).toBeVisible();
   await page.getByLabel("KPI date range").selectOption("last-month");
   await expect(page.getByLabel("Invoice list date range")).toHaveValue("month");
   await page.getByLabel("Invoice list date range").selectOption("all");
@@ -232,8 +233,10 @@ test("revision conflict retains edits and requires an explicit overlapping choic
   request,
 }) => {
   await enter(page);
-  await page.getByRole("button", { name: "+ New invoice" }).click();
+  const created = await (await request.post("/api/v1/drafts", { data: {} })).json();
+  await page.goto(`/#/draft/${created.id}`);
   await expect(page).toHaveURL(/\/draft\//);
+  await expect(page.getByLabel("Notes", { exact: true })).toBeVisible();
   const id = page.url().split("/").at(-1);
   const original = await (await request.get(`/api/v1/drafts/${id}`)).json();
   expect(
@@ -346,7 +349,6 @@ test("GST validation, decimal totals and invoice-only overrides follow the API c
     page.getByRole("heading", { name: "New invoice", exact: true }),
   ).toBeVisible();
   await expect(page.getByLabel("Include GST")).toBeChecked();
-  await page.getByRole("button", { name: "+ Add service" }).click();
   await page
     .getByLabel("Description", { exact: true })
     .fill("Professional services");
@@ -366,9 +368,8 @@ test("GST validation, decimal totals and invoice-only overrides follow the API c
   );
   await page.getByLabel("SAC code").fill("998311");
   await page.getByLabel("Place of supply (state code)").fill("27");
-  await page.getByText("Invoice-only client details", { exact: true }).click();
   await page
-    .getByLabel("Client email", { exact: true })
+    .getByLabel("Email", { exact: true })
     .fill("invoice-only@example.com");
   await expect(page.getByRole("status")).toHaveText("Saved");
   const id = page.url().split("/").at(-1);
@@ -398,7 +399,8 @@ test("network interruption retains edits, reconnects and merges non-overlapping 
   context,
 }) => {
   await enter(page);
-  await page.getByRole("button", { name: "+ New invoice" }).click();
+  const created = await (await request.post("/api/v1/drafts", { data: {} })).json();
+  await page.goto(`/#/draft/${created.id}`);
   await expect(page.getByLabel("Notes", { exact: true })).toBeVisible();
   const id = page.url().split("/").at(-1);
   const draft = await (await request.get(`/api/v1/drafts/${id}`)).json();
@@ -432,7 +434,6 @@ test("lost finalization response retries with one stable key and produces one in
   await enter(page);
   await createClient(page, `Retry Client ${Date.now()}`);
   await page.getByRole("button", { name: "+ Create invoice" }).click();
-  await page.getByRole("button", { name: "+ Add service" }).click();
   await page
     .getByLabel("Description", { exact: true })
     .fill("Retry safe service");
@@ -537,15 +538,15 @@ test("creating a client inside the editor selects it and master updates require 
   await form.getByLabel("Display name").fill(name);
   await form.getByLabel("Email", { exact: true }).fill("stored@example.com");
   await form.getByLabel("Address line 1").fill("5 Saved Road");
-  await form.getByLabel("City", { exact: true }).fill("Mumbai");
+  await form.getByLabel("State / Union territory", { exact: true }).selectOption("Maharashtra");
+  await form.getByLabel("City", { exact: true }).selectOption({ label: "Mumbai" });
   await form.getByRole("button", { name: "Save client", exact: true }).click();
   await expect(form).toHaveCount(0);
   await expect(
     page.getByRole("combobox", { name: "Client", exact: true }),
   ).toHaveText(name);
-  await page.getByText("Invoice-only client details", { exact: true }).click();
   await page
-    .getByLabel("Client email", { exact: true })
+    .getByLabel("Email", { exact: true })
     .fill("updated@example.com");
   await expect(page.getByRole("status")).toHaveText("Saved");
   const draftId = page.url().split("/").at(-1);

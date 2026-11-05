@@ -5,6 +5,7 @@ import { OIDC_MODE, resetSession, sessionInfo, signOut } from "./session";
 import type { Client, Draft, Invoice, SettingsPatch } from "./contracts";
 import { Auth, Landing } from "./Auth";
 import { Editor } from "./Editor";
+import { NewInvoice } from "./NewInvoice";
 import { ClientForm, Profile, Settings } from "./Profiles";
 import {
   ClientDetail,
@@ -30,6 +31,7 @@ function App() {
     [authError, setAuthError] = useState<unknown>(),
     [logoutFailed, setLogoutFailed] = useState(false),
     [name, setName] = useState(""),
+    [email, setEmail] = useState(""),
     [accountId, setAccountId] = useState<string | null>(null),
     [preferences, setPreferences] = useState<SettingsPatch>({
       locale: "en-IN",
@@ -59,6 +61,7 @@ function App() {
     setAccountId(null);
     activeAccount.current = null;
     setName("");
+    setEmail("");
     setPreferences({ locale: "en-IN", date_format: "DD/MM/YYYY", timezone: "Asia/Kolkata" });
     setDraft(null);
     setPreview(null);
@@ -142,7 +145,8 @@ function App() {
         setClientForm(null);
       }
       activeAccount.current = a.id;
-      setName(a.display_name ?? "");
+      setName(a.display_name?.trim() || "");
+      setEmail(a.email ?? "");
       setAccountId(a.id);
       const settings = await api.settings();
       if (active) setPreferences(settings);
@@ -150,7 +154,7 @@ function App() {
     return () => { active = false; };
   }, [signedIn, epoch]);
   useEffect(() => {
-    if (!signedIn || !accountId || !route.startsWith("/draft/")) return;
+    if (!signedIn || !accountId || !route.startsWith("/draft/") || route === "/draft/new") return;
     let active = true;
     Promise.resolve()
       .then(() => {
@@ -173,18 +177,10 @@ function App() {
       active = false;
     };
   }, [signedIn, route, accountId]);
-  async function create(clientId?: string) {
-    setWorking(true);
+  function create(clientId?: string) {
     setError(null);
-    try {
-      const d = await api.createDraft(clientId ? { client_id: clientId } : {});
-      setDraft(d);
-      navigate(`/draft/${d.id}`);
-    } catch (e) {
-      setError(e);
-    } finally {
-      setWorking(false);
-    }
+    setDraft(null);
+    navigate(`/draft/new${clientId ? `?client=${encodeURIComponent(clientId)}` : ""}`);
   }
   async function open(invoice: Invoice) {
     setError(null);
@@ -275,9 +271,10 @@ function App() {
               </a>
             </nav>
             <div className="account-row">
-              <span className="avatar">{name?.[0]?.toUpperCase() || "Y"}</span>
+              <span className="avatar" aria-hidden="true">{(name || email)?.[0]?.toUpperCase() || "Y"}</span>
               <div>
-                <strong>{name || "Your account"}</strong>
+                <strong>{name || email || "Your account"}</strong>
+                {name && email && <small>{email}</small>}
               </div>
               <button
                 className="icon-button"
@@ -307,6 +304,9 @@ function App() {
                   : section === "home"
                     ? "Workspace overview"
                     : section[0]?.toUpperCase() + section.slice(1)}
+            </span>
+            <span className="mobile-account" title={[name, email].filter(Boolean).join(" · ")}>
+              {name || email || "Your account"}
             </span>
           </div>
           <div className="page-content">
@@ -350,6 +350,23 @@ function App() {
               <Profile changed={refresh} />
             ) : section === "settings" ? (
               <Settings changed={refresh} />
+            ) : section === "draft" && route === "/draft/new" ? (
+              <NewInvoice
+                onDirty={(value) => { dirty.current = value; }}
+                profile={() => navigate("/profile")}
+                persisted={(id) => {
+                  // Update reload/bookmark behavior without remounting the editor
+                  // while a save may still be merging edits made in flight.
+                  const next = `/draft/${id}`;
+                  history.replaceState(null, "", `#${next}`);
+                  activeRoute.current = next;
+                }}
+                done={(invoice) => {
+                  dirty.current = false;
+                  refresh(); navigate("/invoices"); setPreview(invoice);
+                }}
+                leave={() => { dirty.current = false; refresh(); navigate("/invoices"); }}
+              />
             ) : section === "draft" && draft ? (
               <Editor
                 key={draft.id}

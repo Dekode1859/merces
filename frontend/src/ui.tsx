@@ -4,21 +4,41 @@ import { ApiError } from "./api";
 export function Field({
   label,
   error,
+  formatMessage,
   ...props
-}: InputHTMLAttributes<HTMLInputElement> & { label: string; error?: string }) {
-  const id = props.id ?? props.name ?? label.replaceAll(" ", "-");
+}: InputHTMLAttributes<HTMLInputElement> & { label: string; error?: string; formatMessage?: string }) {
+  const generatedId = useId();
+  const id = props.id ?? props.name ?? generatedId;
+  const [nativeError, setNativeError] = useState("");
+  const shownError = error || nativeError;
+  const validationMessage = (input: HTMLInputElement) => input.validity.patternMismatch
+    ? formatMessage || "Check the format of this value."
+    : input.validationMessage;
   return (
     <label className="field" htmlFor={id}>
-      <span>{label}</span>
+      <span id={`${id}-label`}>{label}</span>
       <input
         {...props}
         id={id}
-        aria-invalid={!!error}
-        aria-describedby={error ? `${id}-error` : undefined}
+        aria-labelledby={`${id}-label`}
+        aria-invalid={!!shownError}
+        aria-describedby={shownError ? `${id}-error` : undefined}
+        onInvalid={(event) => {
+          setNativeError(validationMessage(event.currentTarget));
+          props.onInvalid?.(event);
+        }}
+        onBlur={(event) => {
+          setNativeError(validationMessage(event.currentTarget));
+          props.onBlur?.(event);
+        }}
+        onChange={(event) => {
+          if (nativeError) setNativeError(validationMessage(event.currentTarget));
+          props.onChange?.(event);
+        }}
       />
-      {error && (
+      {shownError && (
         <small id={`${id}-error`} className="error-text">
-          {error}
+          {shownError}
         </small>
       )}
     </label>

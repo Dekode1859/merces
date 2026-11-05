@@ -21,13 +21,22 @@ class WorkspaceRepository:
             account = connection.execute(
                 """
                 INSERT INTO accounts
-                    (id, identity_issuer, identity_subject, email)
-                VALUES (%s, %s, %s, %s)
+                    (id, identity_issuer, identity_subject, email, display_name)
+                VALUES (%s, %s, %s, %s, %s)
                 ON CONFLICT (identity_issuer, identity_subject)
-                DO UPDATE SET email = EXCLUDED.email
+                DO UPDATE SET email = EXCLUDED.email,
+                    display_name = CASE WHEN btrim(accounts.display_name) = ''
+                        THEN EXCLUDED.display_name ELSE accounts.display_name END,
+                    updated_at = clock_timestamp()
                 RETURNING id
                 """,
-                (uuid4(), identity.issuer, identity.subject, identity.email),
+                (
+                    uuid4(),
+                    identity.issuer,
+                    identity.subject,
+                    identity.email,
+                    identity.display_name,
+                ),
             ).fetchone()["id"]
             connection.execute(
                 "INSERT INTO settings_profiles (id, account_id) VALUES "

@@ -1,4 +1,37 @@
+from dataclasses import replace
+
 from fastapi.testclient import TestClient
+
+
+def test_login_fills_an_existing_blank_name_without_replacing_a_chosen_name(
+    profile_api,
+):
+    application, token = profile_api
+    bearer = token(email="owner@example.com")
+    headers = {"Authorization": f"Bearer {bearer}"}
+    identity = application.state.identity_verifier.verify(bearer)
+    with TestClient(application) as client:
+        initial = client.get("/api/v1/me", headers=headers).json()
+        assert initial["display_name"] == ""
+        named = replace(identity, display_name="Provider name")
+        assert str(application.state.accounts.resolve_account(named)) == initial["id"]
+        assert (
+            client.get("/api/v1/me", headers=headers).json()["display_name"]
+            == "Provider name"
+        )
+        assert (
+            client.patch(
+                "/api/v1/me", headers=headers, json={"display_name": "Chosen name"}
+            ).status_code
+            == 200
+        )
+        application.state.accounts.resolve_account(
+            replace(named, display_name="Changed upstream")
+        )
+        assert (
+            client.get("/api/v1/me", headers=headers).json()["display_name"]
+            == "Chosen name"
+        )
 
 
 def test_account_and_settings_are_provisioned_once_and_can_be_updated(profile_api):

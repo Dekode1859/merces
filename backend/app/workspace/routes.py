@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, Query, Response
 
 from app.auth import current_account
 from app.errors import ErrorResponse
+from app.locations import IndianState, india_locations
 from app.workspace.repository import WorkspaceRepository
 from app.workspace.schemas import (
     Account,
@@ -32,6 +33,10 @@ def workspace_router(repository: WorkspaceRepository) -> APIRouter:
             code: {"model": ErrorResponse} for code in (400, 401, 404, 422, 503)
         },
     )
+
+    @router.get("/locations/india", response_model=list[IndianState])
+    def get_india_locations(account: AccountId):
+        return india_locations()
 
     @router.get("/clients/summary", response_model=ClientSummary)
     def client_summary(account: AccountId):

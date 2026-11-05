@@ -202,8 +202,11 @@ class OidcService:
                     expected, claims["at_hash"]
                 ):
                     raise ValueError("Access token hash mismatch")
+            display_name = self.display_name(claims)
             if (
-                not claims.get("email") or "email_verified" not in claims
+                not claims.get("email")
+                or "email_verified" not in claims
+                or not display_name
             ) and metadata.get("userinfo_endpoint"):
                 with httpx.Client(timeout=10) as client:
                     reply = client.get(
@@ -218,6 +221,7 @@ class OidcService:
                     **claims,
                     **{k: user[k] for k in ("email", "email_verified") if k in user},
                 }
+                display_name = display_name or self.display_name(user)
             if self.config.require_verified_email and (
                 claims.get("email_verified") is not True or not claims.get("email")
             ):
@@ -231,7 +235,9 @@ class OidcService:
                 if claims.get("email")
                 else None
             )
-            return Identity(self.config.issuer, claims["sub"], email), claims["exp"]
+            return Identity(
+                self.config.issuer, claims["sub"], email, display_name
+            ), claims["exp"]
         except PyJWKClientConnectionError:
             raise ApiError(
                 503, "AUTH_UNAVAILABLE", "Sign-in is unavailable. Please try again."
@@ -244,6 +250,14 @@ class OidcService:
             raise ApiError(
                 503, "AUTH_UNAVAILABLE", "Sign-in is unavailable. Please try again."
             ) from None
+
+    @staticmethod
+    def display_name(claims):
+        for key in ("name", "preferred_username"):
+            value = claims.get(key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()[:200]
+        return ""
 
     def callback(self, request):
         query = request.query_params

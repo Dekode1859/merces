@@ -43,6 +43,24 @@ def headers(runtime, subject=None):
     return {"Authorization": f"Bearer {token(runtime, subject)}"}
 
 
+def test_india_locations_are_local_authenticated_and_consistent(local_runtime):
+    with TestClient(create_app(runtime=local_runtime)) as client:
+        path = "/api/v1/locations/india"
+        assert client.get(path).status_code == 401
+        response = client.get(path, headers=headers(local_runtime))
+        assert response.status_code == 200
+        states = {state["name"]: state["cities"] for state in response.json()}
+        assert len(states) == 36
+        assert "Mumbai" in states["Maharashtra"]
+        assert "Mumbai" not in states["Karnataka"]
+        assert "Leh" in states["Ladakh"]
+        assert "Puducherry" in states
+        assert all(cities == sorted(set(cities)) for cities in states.values())
+        assert (
+            client.get(path, headers=headers(local_runtime)).json() == response.json()
+        )
+
+
 @pytest.mark.parametrize(
     "env,match",
     [

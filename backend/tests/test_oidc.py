@@ -55,6 +55,29 @@ def csrf(client):
     return {"Origin": ORIGIN, "X-CSRF-Token": info["csrf_token"]}
 
 
+@pytest.mark.parametrize(
+    "endpoint,data,expected",
+    [
+        ("tax-profile", {"pan": "wrong"}, "ABCDE1234F"),
+        ("tax-profile", {"gst": {"gstin": "wrong"}}, "15-character GSTIN"),
+        ("tax-profile", {"gst": {"default_tax_rate": "101"}}, "0 to 100"),
+        ("issuer-profile", {"billing_address": {"country": "India"}}, "two-letter"),
+    ],
+)
+def test_profile_format_errors_explain_the_format_without_patterns(
+    oidc_api, endpoint, data, expected
+):
+    app, provider, _ = oidc_api
+    with TestClient(app, base_url=ORIGIN) as client:
+        login(client, provider)
+        response = client.put(f"/api/v1/{endpoint}", headers=csrf(client), json=data)
+        assert response.status_code == 422
+        message = response.json()["errors"][0]["message"]
+        assert expected in message
+        assert "pattern" not in message.lower()
+        assert "^" not in message and "$" not in message
+
+
 def test_login_restore_logout_and_replay(oidc_api):
     app, provider, runtime = oidc_api
     with TestClient(app, base_url=ORIGIN) as client:
@@ -68,6 +91,7 @@ def test_login_restore_logout_and_replay(oidc_api):
         assert response.headers["cache-control"] == "private, no-store"
         account = client.get("/api/v1/me").json()
         assert account["email"] == "alice@example.com"
+        assert account["display_name"] == "Alice"
         assert account["id"] != provider.subject
         headers = csrf(client)
         created = client.post(
@@ -87,6 +111,7 @@ def test_login_restore_logout_and_replay(oidc_api):
         with TestClient(create_app(runtime=runtime), base_url=ORIGIN) as restored:
             restored.cookies.set("merces-session", cookie_value)
             assert restored.get("/api/v1/me").json()["id"] == account["id"]
+            assert restored.get("/api/v1/me").json()["display_name"] == "Alice"
             assert (
                 restored.post("/api/auth/logout", headers=csrf(restored)).status_code
                 == 204
@@ -117,6 +142,60 @@ def test_invalid_identity_claims_never_create_session(oidc_api, claims):
         assert "/#/login?auth_error=" in response.headers["location"]
         assert client.get("/api/auth/session").json()["authenticated"] is False
         assert client.get("/api/v1/me").status_code == 401
+
+
+@pytest.mark.parametrize(
+    "claims,expected",
+    [
+        ({"name": "  Alice Smith  ", "preferred_username": "alice"}, "Alice Smith"),
+        ({"name": " ", "preferred_username": "alice"}, "alice"),
+        ({"name": None, "preferred_username": "alice"}, "alice"),
+        ({"name": ["invalid"], "preferred_username": 123}, ""),
+        ({"name": "A" * 201}, "A" * 200),
+    ],
+)
+def test_provider_name_initializes_account_but_preserves_profile_edits(
+    oidc_api, claims, expected
+):
+    app, provider, _ = oidc_api
+    provider.overrides = claims
+    with TestClient(app, base_url=ORIGIN) as client:
+        login(client, provider)
+        account = client.get("/api/v1/me").json()
+        assert account["display_name"] == expected
+        assert (
+            client.patch(
+                "/api/v1/me",
+                headers=csrf(client),
+                json={"display_name": "My chosen name"},
+            ).status_code
+            == 200
+        )
+        provider.overrides = {"name": "New provider name"}
+        login(client, provider)
+        restored = client.get("/api/v1/me").json()
+        assert restored["id"] == account["id"]
+        assert restored["display_name"] == "My chosen name"
+
+
+@pytest.mark.parametrize("subject_matches", [True, False])
+def test_profile_claims_from_userinfo_require_the_same_subject(
+    oidc_api, subject_matches
+):
+    app, provider, _ = oidc_api
+    provider.overrides = {"name": None}
+    provider.userinfo = {
+        "sub": provider.subject if subject_matches else "someone-else",
+        "preferred_username": "alice-work",
+    }
+    with TestClient(app, base_url=ORIGIN) as client:
+        login(client, provider)
+        response = client.get("/api/v1/me")
+        if subject_matches:
+            assert response.status_code == 200
+            assert response.json()["display_name"] == "alice-work"
+        else:
+            assert response.status_code == 401
 
 
 def test_wrong_browser_state_and_missing_state_fail(oidc_api):
@@ -305,6 +384,7 @@ def test_oidc_sessions_over_real_postgrest(rest_gateway, database_schema):
             response, _ = login(a, provider)
             assert response.headers["location"].endswith("/#/home"), response.headers
             original = a.get("/api/v1/me").json()["id"]
+            assert a.get("/api/v1/me").json()["display_name"] == "Alice"
             customer = a.post(
                 "/api/v1/clients",
                 headers=csrf(a),
@@ -316,6 +396,7 @@ def test_oidc_sessions_over_real_postgrest(rest_gateway, database_schema):
             provider.subject, provider.email = "opaque/bob", "bob@example.com"
             login(b, provider)
             assert b.get("/api/v1/me").json()["id"] != original
+            assert b.get("/api/v1/me").json()["display_name"] == "Bob"
             assert b.get(path).status_code == 404
             assert b.delete(path, headers=csrf(b)).status_code == 404
             assert a.get(path).status_code == 200

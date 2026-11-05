@@ -14,6 +14,11 @@ async function login(page: Page, user: "alice" | "bob") {
 
 test("OIDC redirects, durable session, scoped data, CSRF and logout across tabs", async ({ page, context }) => {
   await login(page, "alice");
+  await expect(page.getByRole("heading", { name: "Hello, Alice." })).toBeVisible();
+  await expect(page.locator(".account-row strong")).toHaveText("Alice");
+  await expect(page.locator(".account-row small")).toHaveText("alice@example.com");
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Hello, Alice." })).toBeVisible();
   const session = await (await page.request.get("/api/auth/session")).json();
   expect(session.authenticated).toBe(true);
   const cookie = (await context.cookies()).find((c) => c.name === "merces-session")!;
@@ -43,6 +48,10 @@ test("OIDC redirects, durable session, scoped data, CSRF and logout across tabs"
   await expect(other.getByRole("button", { name: title, exact: true })).not.toBeVisible();
   expect((await page.request.get("/api/v1/me")).status()).toBe(401);
   await login(page, "bob");
+  await expect(page.getByRole("heading", { name: "Hello, Bob." })).toBeVisible();
+  await expect(page.locator(".account-row strong")).toHaveText("Bob");
+  await expect(page.locator(".account-row small")).toHaveText("bob@example.com");
+  await expect(page.locator(".account-row")).not.toContainText("Alice");
   const bob = await (await page.request.get("/api/v1/me")).json();
   expect(bob.id).not.toBe(me.id);
   await page.getByRole("link", { name: "Clients", exact: true }).click();
@@ -55,5 +64,90 @@ test("OIDC redirects, durable session, scoped data, CSRF and logout across tabs"
   await page.getByRole("link", { name: "Clients", exact: true }).click();
   await expect(page.getByRole("button", { name: title, exact: true })).toBeVisible();
   expect(await page.evaluate(() => Object.keys(localStorage))).toEqual([]);
-  await page.screenshot({ path: "../output/oidc-alice-workspace.png", fullPage: true });
+});
+
+test("personalized OIDC workspace supports the client and invoice lifecycle", async ({ page }) => {
+  await login(page, "alice");
+  await page.getByRole("link", { name: "Profile", exact: true }).click();
+  const name = "Alice Independent Consulting and Design";
+  await page.getByLabel("Your name").fill(name);
+  await page.getByLabel("Display name", { exact: true }).fill("Alice Studio");
+  await page.getByLabel("Address line 1").fill("12 Studio Road");
+  await page.getByLabel("State / Union territory", { exact: true }).selectOption("Maharashtra");
+  await page.getByLabel("City", { exact: true }).selectOption({ label: "Mumbai" });
+  await page.getByRole("button", { name: "Save billing profile", exact: true }).click();
+  await expect(page.getByText("Billing and tax profiles saved.")).toBeVisible();
+  await expect(page.locator(".account-row strong")).toHaveText(name);
+  await page.getByRole("link", { name: "Home", exact: true }).click();
+  await expect(page.getByRole("heading", { name: `Hello, ${name}.` })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 700 });
+  await expect(page.locator(".mobile-account")).toHaveText(name);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.getByRole("button", { name: "Log out", exact: true }).click();
+  await login(page, "alice");
+  await expect(page.getByRole("heading", { name: `Hello, ${name}.` })).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 1000 });
+
+  const title = `OIDC lifecycle ${Date.now()}`;
+  await page.getByRole("link", { name: "Clients", exact: true }).click();
+  await page.getByRole("button", { name: "+ New client", exact: true }).click();
+  let dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Display name", { exact: true }).fill(title);
+  await dialog.getByLabel("Address line 1").fill("8 Client Road");
+  await dialog.getByLabel("State / Union territory", { exact: true }).selectOption("Maharashtra");
+  await dialog.getByLabel("City", { exact: true }).selectOption({ label: "Mumbai" });
+  await dialog.getByRole("button", { name: "Save client", exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  await page.getByRole("button", { name: title, exact: true }).click();
+  for (const action of ["Archive client", "Restore client"]) {
+    await page.getByRole("button", { name: action, exact: true }).first().click();
+    await page.getByRole("dialog").getByRole("button", { name: action, exact: true }).click();
+    await expect(page.getByText(action.startsWith("Archive") ? "archived" : "active", { exact: true })).toBeVisible();
+  }
+  await page.getByRole("button", { name: "+ Create invoice", exact: true }).click();
+  await page.getByLabel("Description", { exact: true }).fill("Consulting");
+  await page.getByLabel("Rate", { exact: true }).fill("250");
+  await expect(page.getByRole("status")).toHaveText("Saved");
+  await page.getByRole("button", { name: "Review invoice", exact: true }).click();
+  await page.getByRole("button", { name: "Finalize invoice", exact: true }).click();
+  dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("heading", { name: /Invoice \d+/ })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: /Delete/ })).toHaveCount(0);
+  const download = page.waitForEvent("download");
+  await dialog.getByRole("button", { name: "Download PDF", exact: true }).click();
+  expect((await download).suggestedFilename()).toMatch(/invoice-\d+\.pdf/);
+  await dialog.getByRole("button", { name: "Mark paid", exact: true }).click();
+  await page.getByRole("dialog").last().getByRole("button", { name: "Confirm payment", exact: true }).click();
+  await expect(dialog.getByText("Paid", { exact: true })).toBeVisible();
+  await dialog.getByRole("button", { name: "Mark unpaid", exact: true }).click();
+  await page.getByRole("dialog").last().getByRole("button", { name: "Mark unpaid", exact: true }).click();
+  await expect(dialog.getByText("Unpaid", { exact: true })).toBeVisible();
+  await dialog.getByRole("button", { name: "Create new from this", exact: true }).click();
+  await page.getByRole("button", { name: "Delete draft", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete draft", exact: true }).click();
+  await expect(page).toHaveURL(/\/invoices$/);
+  await page.getByRole("link", { name: "Clients", exact: true }).click();
+  await page.getByRole("button", { name: title, exact: true }).click();
+  await expect(page.getByRole("button", { name: "Delete unused client", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Archive client", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Archive client", exact: true }).click();
+  await expect(page.getByText("archived", { exact: true })).toBeVisible();
+  await expect(page.locator(".client-information")).toContainText("1 invoices");
+
+  await page.getByRole("link", { name: "Clients", exact: true }).click();
+  await page.getByRole("button", { name: "+ New client", exact: true }).click();
+  dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Display name").fill(`${title} unused`);
+  await dialog.getByRole("button", { name: "Save client", exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  await page.getByRole("button", { name: `${title} unused`, exact: true }).click();
+  await page.getByRole("button", { name: "Delete unused client", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete client", exact: true }).click();
+  await expect(page).toHaveURL(/\/clients$/);
+  await expect(page.getByRole("button", { name: `${title} unused`, exact: true })).toHaveCount(0);
+
+  await page.getByRole("link", { name: "Profile", exact: true }).click();
+  await page.getByLabel("Your name").fill("Alice");
+  await page.getByRole("button", { name: "Save billing profile", exact: true }).click();
+  await expect(page.locator(".account-row strong")).toHaveText("Alice");
 });

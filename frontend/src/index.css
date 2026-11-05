@@ -467,6 +467,7 @@ hr {
   padding-top: 20px;
 }
 .avatar {
+  flex-shrink: 0;
   height: 32px;
   width: 32px;
   display: grid;
@@ -485,6 +486,7 @@ hr {
   overflow-wrap: anywhere;
 }
 .account-row small {
+  overflow-wrap: anywhere;
   display: block;
   font-size: 10px;
   color: var(--muted);
@@ -492,6 +494,9 @@ hr {
 }
 .account-row .icon-button {
   min-width: 30px;
+}
+.mobile-account {
+  display: none;
 }
 .workspace {
   min-width: 0;
@@ -1063,6 +1068,26 @@ th.numeric {
 .editor-form details .field {
   margin-top: 24px;
 }
+.editor-form .client-details {
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+.editor-form .client-details summary {
+  font-size: 19px;
+  font-weight: 600;
+  color: var(--ink);
+  padding: 0;
+}
+.client-details > p {
+  margin-top: 16px;
+}
+.client-details .form-grid {
+  margin: 24px 0;
+}
+.editor-form .client-details .field {
+  margin-top: 0;
+}
 .review-total {
   font-size: 32px;
   margin: 24px 0;
@@ -1467,6 +1492,16 @@ th.numeric {
   .workspace-top {
     height: 48px;
     padding: 0 20px;
+    gap: 16px;
+  }
+  .mobile-account {
+    display: block;
+    min-width: 0;
+    max-width: 50%;
+    margin-left: auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .page-content {
     padding: 28px 20px;
