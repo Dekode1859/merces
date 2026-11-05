@@ -40,6 +40,7 @@ def check_image(image, mode):
         "APP_MODE": mode,
         "SUPABASE_URL": "https://build-check.supabase.co",
         "SUPABASE_SECRET_KEY": "sb_secret_build_check",
+        "SUPABASE_SCHEMA": "merces",
         "OIDC_ISSUER": "https://auth.example.com",
         "OIDC_CLIENT_ID": "build-check",
         "OIDC_CLIENT_SECRET": "build-check",
@@ -109,15 +110,14 @@ if __name__ == "__main__":
             "python",
             "-c",
             "from pathlib import Path; import app.migrate, json; "
-            "print(json.dumps(sorted(p.name for p in "
-            "Path('/app/supabase/migrations').glob('*.sql'))))",
+            "root=Path('/app/supabase'); "
+            "print(json.dumps(sorted(p.relative_to(root).as_posix() for p in "
+            "root.rglob('*.sql'))))",
         )
     )
     expected = sorted(
-        path.name
-        for path in (Path(__file__).resolve().parents[1] / "supabase/migrations").glob(
-            "*.sql"
-        )
+        path.relative_to(Path(__file__).resolve().parents[1] / "supabase").as_posix()
+        for path in (Path(__file__).resolve().parents[1] / "supabase").rglob("*.sql")
     )
     assert expected and packaged == expected, "Image migration files differ from source"
     print(f"PASS: migration command and all {len(expected)} SQL files are packaged")

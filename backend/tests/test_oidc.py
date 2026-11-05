@@ -1,5 +1,6 @@
 from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs, urlsplit
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -273,7 +274,8 @@ def test_explicit_callback_override_is_still_validated():
         )
 
 
-def test_oidc_sessions_over_real_postgrest(rest_gateway):
+@pytest.mark.parametrize("database_schema", ["merces", "merces_staging"], indirect=True)
+def test_oidc_sessions_over_real_postgrest(rest_gateway, database_schema):
     url, key = rest_gateway
     with oidc_provider() as provider:
         config = OidcConfig(
@@ -290,6 +292,7 @@ def test_oidc_sessions_over_real_postgrest(rest_gateway):
             database_backend="supabase-rest",
             supabase_url="https://test.supabase.co",
             supabase_secret_key=key,
+            supabase_schema=database_schema,
             auth_mode="oidc",
             oidc=config,
         )
@@ -322,6 +325,40 @@ def test_oidc_sessions_over_real_postgrest(rest_gateway):
             # The warmed private response cannot bypass durable revocation.
             assert a.get(path).status_code == 401
             assert b.get("/api/v1/me").status_code == 200
+
+
+@pytest.mark.parametrize("database_schema", ["merces", "merces_staging"], indirect=True)
+def test_sql_session_operations_use_the_configured_schema(
+    database_url, database_schema
+):
+    from app.database import PostgresDatabase
+    from app.session_store import PostgresSessionStore
+
+    database = PostgresDatabase(database_url)
+    account = uuid4()
+    with database.connect() as connection:
+        assert (
+            connection.execute("SELECT current_schema() AS name").fetchone()["name"]
+            == database_schema
+        )
+        connection.execute(
+            "INSERT INTO accounts(id,identity_issuer,identity_subject) "
+            "VALUES(%s,'test','sql-session')",
+            (account,),
+        )
+    sessions = PostgresSessionStore(database)
+    sessions.begin("a" * 64, "b" * 64, "nonce", "verifier")
+    assert sessions.consume("a" * 64, "b" * 64) == {
+        "nonce": "nonce",
+        "code_verifier": "verifier",
+    }
+    assert sessions.consume("a" * 64, "b" * 64) is None
+    sessions.create(
+        "c" * 64, account, "csrf", datetime.now(UTC) + timedelta(hours=1), None
+    )
+    assert sessions.get("c" * 64)["account_id"] == str(account)
+    sessions.revoke("c" * 64)
+    assert sessions.get("c" * 64) is None
 
 
 def test_openapi_documents_cookie_auth_and_csrf(oidc_api):

@@ -17,15 +17,26 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from psycopg import sql
 from psycopg.conninfo import make_conninfo
 
+from app.database import PostgresDatabase
+from app.supabase_config import DEFAULT_SCHEMA
+
 
 def pytest_addoption(parser):
     parser.addoption(
         "--data-backend", choices=("postgresql", "rest"), default="postgresql"
     )
+    parser.addoption("--database-schema", default=DEFAULT_SCHEMA)
+
+
+@pytest.fixture(autouse=True)
+def database_schema(request, monkeypatch):
+    schema = getattr(request, "param", request.config.getoption("--database-schema"))
+    monkeypatch.setenv("SUPABASE_SCHEMA", schema)
+    return schema
 
 
 @pytest.fixture
-def rest_gateway(database_url):
+def rest_gateway(database_url, database_schema):
     """Real PostgREST process against the disposable PostgreSQL database, no mocks."""
     import httpx2
 
@@ -41,7 +52,7 @@ def rest_gateway(database_url):
     environment = {
         **os.environ,
         "PGRST_DB_URI": str(database_url),
-        "PGRST_DB_SCHEMAS": "public",
+        "PGRST_DB_SCHEMAS": database_schema,
         "PGRST_DB_ANON_ROLE": "",
         "PGRST_JWT_SECRET": signing_key,
         "PGRST_SERVER_PORT": str(port),
@@ -121,7 +132,7 @@ def identity_provider():
 
 
 @pytest.fixture
-def database_url(request):
+def database_url(request, database_schema):
     admin_url = os.environ.get("TEST_DATABASE_URL")
     if not admin_url:
         pytest.fail("Set TEST_DATABASE_URL to a local PostgreSQL admin connection.")
@@ -136,9 +147,9 @@ def database_url(request):
     url = RedactedDsn(make_conninfo(admin_url, dbname=name, connect_timeout=5))
     try:
         if getattr(request, "param", "migrated") != "empty":
-            with psycopg.connect(url) as connection:
-                for migration in sorted(Path("supabase/migrations").glob("*.sql")):
-                    connection.execute(migration.read_text())
+            from app.migrate import migrate
+
+            migrate(url, database_schema)
         yield url
     finally:
         # Only the uniquely named database created by this fixture is removed.
@@ -162,7 +173,7 @@ def database_url(request):
 
 
 @pytest.fixture
-def profile_api(database_url, identity_provider, request):
+def profile_api(database_url, identity_provider, request, database_schema):
     from app.main import create_app
 
     url, token = identity_provider
@@ -177,6 +188,7 @@ def profile_api(database_url, identity_provider, request):
                 supabase_url=gateway,
                 database_backend="supabase-rest",
                 supabase_secret_key=key,
+                supabase_schema=database_schema,
             )
         )
         # Native PostgREST has no Supabase /rest/v1 gateway prefix.
@@ -188,39 +200,41 @@ def profile_api(database_url, identity_provider, request):
 
 
 @pytest.fixture
-def fail_invoice_storage(database_url):
+def fail_invoice_storage(database_url, database_schema):
     @contextmanager
     def inject_failure():
-        with psycopg.connect(database_url) as connection:
+        with PostgresDatabase(database_url, database_schema).connect() as connection:
             connection.execute("""
-                CREATE FUNCTION public.test_storage_failure() RETURNS trigger
+                CREATE FUNCTION test_storage_failure() RETURNS trigger
                 LANGUAGE plpgsql AS $$ BEGIN
                     RAISE EXCEPTION 'Injected transient persistence failure'
                         USING ERRCODE = '40001';
                 END $$;
-                CREATE TRIGGER test_storage_failure BEFORE INSERT ON public.invoices
-                FOR EACH ROW EXECUTE FUNCTION public.test_storage_failure();
+                CREATE TRIGGER test_storage_failure BEFORE INSERT ON invoices
+                FOR EACH ROW EXECUTE FUNCTION test_storage_failure();
             """)
         try:
             yield
         finally:
-            with psycopg.connect(database_url) as connection:
+            with PostgresDatabase(
+                database_url, database_schema
+            ).connect() as connection:
                 connection.execute(
-                    "DROP TRIGGER test_storage_failure ON public.invoices; "
-                    "DROP FUNCTION public.test_storage_failure();"
+                    "DROP TRIGGER test_storage_failure ON invoices; "
+                    "DROP FUNCTION test_storage_failure();"
                 )
 
     return inject_failure
 
 
 @pytest.fixture
-def rest_store(request):
+def rest_store(request, database_schema):
     if request.config.getoption("--data-backend") != "rest":
         pytest.skip("Requires --data-backend rest and TEST_POSTGREST_BINARY.")
     url, key = request.getfixturevalue("rest_gateway")
     from app.supabase_rest import RestStore
 
-    store = RestStore(url, key)
+    store = RestStore(url, key, database_schema)
     store.api.url = url + "/"
     yield store
     store.api.close()

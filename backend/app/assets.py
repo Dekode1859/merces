@@ -65,7 +65,7 @@ class AssetRepository:
             asset_id = branding.get(f"{purpose}_asset_id")
             if asset_id:
                 row = connection.execute(
-                    "SELECT id FROM public.assets WHERE account_id = %s "
+                    "SELECT id FROM assets WHERE account_id = %s "
                     "AND id = %s AND purpose = %s FOR SHARE",
                     (account, asset_id, purpose),
                 ).fetchone()
@@ -80,7 +80,7 @@ class AssetRepository:
         content, width, height = normalize_image(content_type, content)
         with self.database.connect() as connection:
             return connection.execute(
-                "INSERT INTO public.assets (id, account_id, purpose, "
+                "INSERT INTO assets (id, account_id, purpose, "
                 "content_type, content, width, height) "
                 "VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id, purpose, "
                 "content_type, "
@@ -91,7 +91,7 @@ class AssetRepository:
     def get(self, account, asset_id):
         with self.database.connect() as connection:
             row = connection.execute(
-                "SELECT * FROM public.assets WHERE account_id = %s AND id = %s",
+                "SELECT * FROM assets WHERE account_id = %s AND id = %s",
                 (account, asset_id),
             ).fetchone()
             if row is None:
@@ -101,18 +101,17 @@ class AssetRepository:
     def delete(self, account, asset_id):
         with self.database.connect() as connection:
             asset = connection.execute(
-                "SELECT id FROM public.assets "
-                "WHERE account_id = %s AND id = %s FOR UPDATE",
+                "SELECT id FROM assets WHERE account_id = %s AND id = %s FOR UPDATE",
                 (account, asset_id),
             ).fetchone()
             if asset is None:
                 raise ApiError(404, "ASSET_NOT_FOUND", "Asset was not found.")
             used = connection.execute(
-                "SELECT EXISTS(SELECT 1 FROM public.issuer_profiles WHERE "
+                "SELECT EXISTS(SELECT 1 FROM issuer_profiles WHERE "
                 "account_id = %s AND "
                 "(data->'branding'->>'logo_asset_id' = %s OR "
                 "data->'branding'->>'signature_asset_id' = %s)) "
-                "OR EXISTS(SELECT 1 FROM public.invoices WHERE account_id = %s AND "
+                "OR EXISTS(SELECT 1 FROM invoices WHERE account_id = %s AND "
                 "(data->'issuer_snapshot'->'branding'->>'logo_asset_id' = %s OR "
                 "data->'issuer_snapshot'->'branding'->>'signature_asset_id' = %s)) "
                 "AS used",
@@ -132,7 +131,7 @@ class AssetRepository:
                     "This asset is used by a billing profile or issued invoice.",
                 )
             connection.execute(
-                "DELETE FROM public.assets WHERE account_id = %s AND id = %s",
+                "DELETE FROM assets WHERE account_id = %s AND id = %s",
                 (account, asset_id),
             )
 

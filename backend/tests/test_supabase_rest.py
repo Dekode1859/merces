@@ -1,6 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
+import jwt
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
@@ -51,6 +52,134 @@ def test_incomplete_rest_configuration_does_not_select_local_storage():
 
 
 @pytest.mark.parametrize(
+    "schema", ["", "Merces", "a,b", "a.b", "auth", "pg_test", "x'", "x\r\ny", "a" * 64]
+)
+def test_invalid_application_schema_is_rejected(schema):
+    with pytest.raises(RuntimeError, match="SUPABASE_SCHEMA"):
+        Runtime.environment(rest_environment(SUPABASE_SCHEMA=schema))
+
+
+def test_legacy_service_role_and_schema_reach_the_runtime_store():
+    key = jwt.encode({"role": "service_role"}, "x" * 48, algorithm="HS256")
+    runtime = Runtime.environment(
+        rest_environment(SUPABASE_SECRET_KEY=key, SUPABASE_SCHEMA="merces")
+    )
+    with TestClient(create_app(runtime=runtime)) as client:
+        api = client.app.state.accounts.store.api
+        assert api.key == key
+        assert api.schema == "merces"
+    anon = jwt.encode({"role": "anon"}, "x" * 48, algorithm="HS256")
+    with pytest.raises(RuntimeError, match="service_role"):
+        Runtime.environment(rest_environment(SUPABASE_SECRET_KEY=anon))
+
+
+@pytest.mark.parametrize("schema", ["merces", "merces_staging"])
+def test_legacy_headers_select_schema_for_reads_and_rpcs(schema):
+    import httpx2
+
+    requests = []
+
+    def reply(request):
+        requests.append(request)
+        return httpx2.Response(200, json=[])
+
+    api = SupabaseRest("https://selfhosted.example", "legacy-jwt", schema)
+    api.client = httpx2.Client(transport=httpx2.MockTransport(reply))
+    try:
+        api.request("GET", "accounts")
+        api.rpc("merces_auth_session", p_hash="x" * 64)
+        for request in requests:
+            assert request.headers["apikey"] == "legacy-jwt"
+            assert request.headers["authorization"] == "Bearer legacy-jwt"
+            assert request.headers["accept-profile"] == schema
+            assert request.headers["content-profile"] == schema
+    finally:
+        api.close()
+
+
+@pytest.mark.parametrize("database_schema", ["merces", "merces_staging"], indirect=True)
+def test_real_role_access_and_hosted_preflight(
+    rest_gateway, database_url, database_schema, monkeypatch
+):
+    from datetime import UTC, datetime, timedelta
+
+    import httpx2
+
+    from workflows.supabase import verify_public_access
+
+    with psycopg.connect(database_url) as connection:
+        roles = connection.execute(
+            "SELECT rolname FROM pg_roles WHERE rolname IN "
+            "('anon','authenticated','service_role')"
+        ).fetchall()
+        assert len(roles) == 3, "Local schema tests require Supabase-style test roles."
+        grants = connection.execute(
+            "SELECT c.relname, "
+            "has_table_privilege('anon',c.oid,'SELECT,INSERT,UPDATE,DELETE'), "
+            "has_table_privilege('authenticated',c.oid,'SELECT,INSERT,UPDATE,DELETE'), "
+            "has_table_privilege('service_role',c.oid,'SELECT') "
+            "FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace "
+            "WHERE n.nspname=%s AND c.relkind='r'",
+            (database_schema,),
+        ).fetchall()
+        assert len(grants) >= 14
+        for table, anon, authenticated, service in grants:
+            assert not anon and not authenticated
+            assert service == (table != "merces_schema_migrations")
+        functions = connection.execute(
+            "SELECT has_function_privilege('anon',p.oid,'EXECUTE'), "
+            "has_function_privilege('authenticated',p.oid,'EXECUTE'), "
+            "has_function_privilege('service_role',p.oid,'EXECUTE') "
+            "FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace "
+            "WHERE n.nspname=%s AND p.proname LIKE 'merces_%%'",
+            (database_schema,),
+        ).fetchall()
+        assert len(functions) == 7
+        assert all(row == (False, False, True) for row in functions)
+    gateway, _ = rest_gateway
+
+    def key(role):
+        return jwt.encode(
+            {"role": role, "exp": datetime.now(UTC) + timedelta(minutes=5)},
+            "postgrest-isolated-test-signing-key-48-bytes-long",
+            algorithm="HS256",
+        )
+
+    # Adapt only the native server's missing gateway URL prefix; requests are real.
+    def native_api(url, secret, schema):
+        api = SupabaseRest(url, secret, schema)
+        api.url = gateway + "/"
+        return api
+
+    monkeypatch.setattr("workflows.supabase.SupabaseRest", native_api)
+    runtime = Runtime(
+        "development",
+        supabase_url=gateway,
+        supabase_secret_key=key("service_role"),
+        supabase_schema=database_schema,
+    )
+    anon_key = key("anon")
+    verify_public_access(runtime, anon_key)
+    verify_public_access(runtime, key("authenticated"))
+
+    # A gateway rejecting credentials is not evidence of correct database grants.
+    original_request = httpx2.Client.request
+
+    def invalid_gateway(client, method, url, **kwargs):
+        if kwargs.get("headers", {}).get("apikey") == anon_key:
+            return gateway_reply
+        return original_request(client, method, url, **kwargs)
+
+    monkeypatch.setattr(httpx2.Client, "request", invalid_gateway)
+    for gateway_reply in (
+        httpx2.Response(401, json={"message": "Invalid API key"}),
+        httpx2.Response(403, text="Forbidden"),
+    ):
+        with pytest.raises(RuntimeError, match="Expected database permission denial"):
+            verify_public_access(runtime, anon_key)
+
+
+@pytest.mark.parametrize(
     "changes",
     [
         {"SUPABASE_SECRET_KEY": ""},
@@ -68,7 +197,7 @@ def test_rest_runtime_rejects_unsafe_or_ambiguous_configuration(changes):
         Runtime.environment(rest_environment(**changes))
 
 
-def test_secret_header_and_remote_error_redaction(monkeypatch):
+def test_secret_header_and_remote_error_redaction(monkeypatch, database_schema):
     import httpx2
 
     requests = []
@@ -82,7 +211,7 @@ def test_secret_header_and_remote_error_redaction(monkeypatch):
     api.rows("clients", account_id="eq.owner")
     assert requests[0].headers["apikey"] == "sb_secret_private"
     assert "authorization" not in requests[0].headers
-    assert requests[0].headers["accept-profile"] == "public"
+    assert requests[0].headers["accept-profile"] == database_schema
     api.close()
     api.client = httpx2.Client(
         transport=httpx2.MockTransport(
@@ -144,7 +273,10 @@ def test_conflicting_write_commits_nothing(rest_store):
         assert check.records("draft", account) == []
 
 
+@pytest.mark.parametrize("database_schema", ["merces", "merces_staging"], indirect=True)
 def test_full_two_user_verification_workflow_over_http(rest_store, monkeypatch):
+    from datetime import UTC, datetime, timedelta
+
     from workflows.supabase import Verification
 
     subjects = [str(uuid4()), str(uuid4())]
@@ -154,7 +286,12 @@ def test_full_two_user_verification_workflow_over_http(rest_store, monkeypatch):
         subject=subjects[0],
         signing_key="development-test-signing-key" * 2,
         database_backend="supabase-rest",
-        supabase_secret_key=rest_store.api.key,
+        supabase_secret_key=jwt.encode(
+            {"role": "service_role", "exp": datetime.now(UTC) + timedelta(minutes=5)},
+            "postgrest-isolated-test-signing-key-48-bytes-long",
+            algorithm="HS256",
+        ),
+        supabase_schema=rest_store.api.schema,
     )
 
     def native_app(*, runtime):
@@ -172,20 +309,24 @@ def test_full_two_user_verification_workflow_over_http(rest_store, monkeypatch):
     assert [r[1]["id"] for r in first] == [r[1]["id"] for r in second]
 
 
-def test_browser_roles_have_no_implicit_access_and_rls_is_enabled(database_url):
+def test_browser_roles_have_no_implicit_access_and_rls_is_enabled(
+    database_url, database_schema
+):
     with psycopg.connect(database_url) as connection:
         tables = connection.execute(
             "SELECT relrowsecurity FROM pg_class c JOIN pg_namespace n "
-            "ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r'"
+            "ON n.oid=c.relnamespace WHERE n.nspname=%s AND c.relkind='r'",
+            (database_schema,),
         ).fetchall()
-        assert len(tables) == 14
+        assert len(tables) == 15
         assert all(row[0] for row in tables)
         public_functions = connection.execute(
             "SELECT count(*) FROM pg_proc p "
             "JOIN pg_namespace n ON n.oid=p.pronamespace, "
-            "LATERAL aclexplode(p.proacl) a WHERE n.nspname='public' "
+            "LATERAL aclexplode(p.proacl) a WHERE n.nspname=%s "
             "AND p.proname IN ('merces_resolve_account','merces_commit_records') "
-            "AND a.grantee=0 AND a.privilege_type='EXECUTE'"
+            "AND a.grantee=0 AND a.privilege_type='EXECUTE'",
+            (database_schema,),
         ).fetchone()[0]
         assert public_functions == 0
 

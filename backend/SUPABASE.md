@@ -1,8 +1,8 @@
 # Supabase database integration
 
-The API uses ordinary HTTPS requests to `/rest/v1` and two PostgREST RPCs. There
-is no Supabase SDK. Browser requests still go through FastAPI. Provider login and
-refresh integration remain a separate phase.
+The API uses ordinary HTTPS requests to `/rest/v1`, two business RPCs, and five
+OIDC session RPCs. There is no Supabase SDK. Browser requests go through FastAPI;
+real login uses the configured external OIDC provider.
 
 ## Configure and run
 
@@ -12,23 +12,102 @@ env file). Select `APP_MODE=development`, `AUTH_MODE=development`, and
 the development identity entries and populate:
 
 - `SUPABASE_URL`: project HTTPS origin, without `/rest/v1`.
-- `SUPABASE_SECRET_KEY`: backend-only `sb_secret_…` key. Never use a `VITE_` name.
+- `SUPABASE_SECRET_KEY`: backend-only `sb_secret_…` key or legacy service-role JWT
+  (`SERVICE_ROLE_KEY` on self-hosted Supabase). Never use a `VITE_` name or anon key.
+- `SUPABASE_SCHEMA`: the application schema for REST, direct PostgreSQL, sessions,
+  and initialization. Defined centrally in `app/supabase_config.py`; default `merces`.
 - `SUPABASE_PUBLISHABLE_KEY`: used by the verification workflow to test denied
   direct public access; the API runtime does not need it.
-- `DATABASE_URL`: Supabase SQL/session-pooler connection for migrations only,
+- `DATABASE_URL`: direct PostgreSQL or SQL/session-pooler connection for migrations only,
   including the real password (percent-encode reserved URL characters) and
   `sslmode=require`. Runtime database operations do not use this connection.
 - `DEV_AUTH_SIGNING_KEY`: a random local secret of at least 32 bytes.
 - `DEV_ACCOUNT_ID` and `DEV_SECOND_ACCOUNT_ID`: different permanent UUIDs. Keep
   these unchanged to return to the same two workspaces across restarts.
 
-Keep the Data API enabled with its standard `public` exposed schema. No extra
-schema configuration is required. Apply checked-in schema changes once:
+Keep the Data API enabled and expose the selected application schema on either
+cloud or self-hosted Supabase. Apply checked-in schema changes once:
 
 ```powershell
 uv run --env-file .env python -m app.migrate
 uv run --env-file .env python -m workflows.supabase
 ```
+
+## Self-hosted setup
+
+Copy `.env.selfhosted.example` to ignored `.env.selfhosted.local` and fill in the
+HTTPS API origin, service-role JWT, anon JWT, a random development signing key,
+and a direct SQL connection for provisioning. No SQL pooler is required. The REST
+origin stays the same for multiple applications; schema selection uses
+`Accept-Profile` for reads and `Content-Profile` for writes/RPCs.
+
+Add `merces` to the REST service's effective `PGRST_DB_SCHEMAS`, preserving the
+existing entries and their order. Some stack templates forward a singular
+`PGRST_DB_SCHEMA` variable into that setting; update the source your stack uses.
+Recreate/reload that service after changing its configuration. On cloud, add
+the schema to the Data API's exposed schemas. Provisioning emits a schema-cache
+reload notification but does not change the server's exposed-schema list.
+
+From `backend/`:
+
+```powershell
+uv run --env-file .env.selfhosted.local python -m app.migrate
+uv run --env-file .env.selfhosted.local python -m workflows.supabase
+```
+
+The first command provisions an empty custom schema atomically, with 14 tables,
+seven RPCs, RLS, service-role grants, and its own denied migration ledger. It
+does not move cloud data or touch other schemas. A populated custom schema
+with conflicting objects fails and rolls back atomically. Rerunning checks checksums and applies
+only pending migrations. If SQL is reachable only on the server, run this same
+command there with an internal direct SQL URL or connect through a tunnel.
+`DATABASE_URL` may be empty for normal REST operation afterward.
+
+The second command first confirms privileged table access and availability of
+all seven RPCs, then requires SQL permission denial for anonymous table/RPC
+requests before it seeds anything. Gateway authentication failures do not count
+as permission verification. Evidence includes the target origin and schema.
+It populates synthetic development accounts, not the accounts created by OIDC.
+To use real login, copy the general `.env.example`, supply the same Supabase
+values with `SUPABASE_SCHEMA=merces`, configure OIDC, and omit development
+identity settings. Existing OIDC credentials do not change for a database switch.
+
+Use `merces_staging` for staging if it shares this instance with production.
+Schemas separate objects and data, but a shared service-role key can access any
+schema for which it has grants. Mantis can remain in its current schema.
+Direct PostgreSQL operations set their transaction search path exclusively to
+the configured schema. REST requests select it through profile headers. Neither
+path searches the public schema.
+
+### Maintaining schema changes
+
+Initialization uses the single migration in `supabase/migrations/`. It creates
+all application objects directly in the selected schema. There are no historical
+schema moves or separate cloud/self-hosted initialization paths.
+Create subsequent migrations with the Supabase CLI and qualify application
+objects with `{{schema}}`, which the runner replaces with a validated, quoted
+identifier. Applied migration checksums are enforced.
+
+### Switching between cloud and self-hosted Supabase
+
+Keep separate ignored environment files for each instance. Change `SUPABASE_URL`,
+`SUPABASE_SECRET_KEY`, and `SUPABASE_PUBLISHABLE_KEY`; keep `SUPABASE_SCHEMA=merces`
+and the development identity settings consistent. Provision and expose that schema
+on each instance before running the same workflow:
+
+```powershell
+uv run --env-file .env.self python -m workflows.supabase
+uv run --env-file .env.cloud-test.local python -m workflows.supabase
+```
+
+Both use the same application code. `DATABASE_URL` can be omitted from these test
+files. Switching targets selects that instance's data; it does not copy records
+between databases. The workflow evidence records the target origin and schema.
+
+On cloud, schema exposure can also be configured through the `authenticator`
+role's `pgrst.db_schemas` setting followed by PostgREST configuration/schema reloads.
+That role setting overrides the dashboard's exposed-schema configuration until
+reset. Preserve the existing exposure list when adding an application schema.
 
 The second command uses a real local HTTP API and the hosted Supabase REST API.
 It seeds two synthetic workspaces with different profiles, clients
@@ -59,11 +138,9 @@ deployed by these commands.
 
 ## Tables and ownership
 
-Application tables live in `public`. Historical migrations first created a private
-`invoicing` schema; the new migration moves its tables to `public` and removes the
-empty old schema. It does not edit historical migration files or unrelated public
-objects. The migration ledger is `public.merces_schema_migrations` and is denied
-to API roles.
+Application tables, session tables, functions, and the migration ledger all live
+in `SUPABASE_SCHEMA` (default `merces`). The ledger is
+`<schema>.merces_schema_migrations` and is denied to API roles.
 
 | Table | Ownership / purpose |
 | --- | --- |
@@ -85,8 +162,6 @@ also have composite ownership foreign keys. INR is intrinsic: currency settings,
 inputs, filters, stored currency columns and multi-currency buckets have been
 removed. Summaries expose flat billed/paid/unpaid amounts. Unregistered/no-tax and
 domestic GST flows remain supported; no foreign tax modes are implemented.
-The migration rejects unresolved non-INR issued invoices rather than relabeling
-financial history. The earlier synthetic B fixture was explicitly replaced.
 JSON validation, decimal amounts and invoice snapshots remain enforced. Deleting a client with invoice history is
 rejected; deleting an unused client clears its reference from drafts. Issued
 invoices have no generic edit/delete operation.
@@ -94,15 +169,14 @@ invoices have no generic edit/delete operation.
 For a newly provisioned development identity, the account ID equals the permanent
 `DEV_ACCOUNT_ID` UUID. Future verified provider identities continue to map by
 issuer/subject to a distinct stable account UUID; they do not automatically become
-these development accounts. Linking development data to real identities belongs
-to the later authentication phase.
+these development accounts. Development data is not automatically linked to real identities.
 
 ## Access and atomicity
 
 All application tables have RLS enabled. `PUBLIC`, `anon` and `authenticated` have
-no application table privileges or execution grants on the two application RPCs.
+no application table privileges or execution grants on the seven backend RPCs.
 Only the server service role receives the required table and function grants.
-Other public-schema objects and schema-wide default privileges are untouched.
+Objects outside the selected schema are untouched.
 
 The server secret key **bypasses RLS**. Current user isolation is enforced by
 verified FastAPI identities, account-scoped reads/writes, owned parent lookups and
@@ -149,6 +223,10 @@ uv run --env-file .env pytest -q --data-backend rest --tb=short
 ```
 
 `TEST_DATABASE_URL` must be a local PostgreSQL connection with CREATEDB privileges.
+Schema permission integration tests also require local NOLOGIN roles `anon`,
+`authenticated`, and `service_role` (the latter with BYPASSRLS), with membership
+granted to the test runner so native PostgREST can switch roles. Have a local
+PostgreSQL administrator create these test roles; never use a production server.
 These tests create/remove only their own randomly named databases and launch
 PostgREST on loopback; no hosted keys are used. PostgREST must have its native
 libpq dependencies installed. The test server deliberately caps responses at two
@@ -162,7 +240,7 @@ all `DEV_*` settings and configure OIDC. See [Casdoor login and sessions](AUTHEN
 
 The server uses a shared, bounded HTTP connection pool for Supabase REST requests
 (20 connections, 10 keep-alive connections). SQL connection pooling is unrelated
-to runtime reads; SQL remains migration-only. Repeated record reads within one
+to runtime reads; SQL remains migration-only in REST mode. Repeated record reads within one
 business transaction are memoized, and exact counts avoid an extra empty-page
 request while preserving correctness under Supabase row caps.
 

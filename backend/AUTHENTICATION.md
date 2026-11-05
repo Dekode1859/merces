@@ -6,6 +6,12 @@ Implemented from the [Casdoor / OIDC brief](https://app.notion.com/p/40de619fcae
 
 Copy `.env.example` to ignored `.env` and set `APP_MODE=development`, populate Supabase/OIDC credentials, and leave `DEV_*` commented. OIDC and REST storage are selected from those inputs. Set `FRONTEND_URL=http://127.0.0.1:5186`; the derived callback is `http://127.0.0.1:5186/api/auth/callback`. Register that exact callback in Casdoor.
 
+For self-hosted REST storage, set `SUPABASE_SCHEMA=merces` and use the instance's
+service-role JWT in `SUPABASE_SECRET_KEY`. Session tables and RPCs use that same
+schema (`merces` by default), as do direct PostgreSQL sessions.
+OIDC configuration stays independent of this database selection. See the
+[self-hosted setup](SUPABASE.md#self-hosted-setup) before provisioning.
+
 ```powershell
 uv run --env-file .env python -m app.migrate
 uv run --env-file .env python -m workflows.frontend --port 5186
@@ -23,7 +29,7 @@ The frontend build uses `APP_MODE=production`. Development with `AUTH_MODE=oidc`
 - `POST /api/auth/logout`: revoke current session and clear cookie.
 - `POST /api/auth/logout-all`: revoke all Merces sessions for the current account.
 
-The browser receives an opaque random secret in a host-only HttpOnly, Secure, SameSite=Lax, Path=/ cookie (`__Host-merces-session`). Only its SHA-256 hash is stored in `public.auth_sessions`. HTTP cookies are permitted only for explicit loopback development. Sessions and login transactions persist in the database and survive API restarts. Login revokes the browser's previous session. Provider tokens and client secrets are never persisted or sent to JavaScript.
+The browser receives an opaque random secret in a host-only HttpOnly, Secure, SameSite=Lax, Path=/ cookie (`__Host-merces-session`). Only its SHA-256 hash is stored in `<schema>.auth_sessions`. HTTP cookies are permitted only for explicit loopback development. Sessions and login transactions persist in the database and survive API restarts. Login revokes the browser's previous session. Provider tokens and client secrets are never persisted or sent to JavaScript.
 
 Every business request rechecks the session and active account before using cached data. Mutations, including logout, require `Origin` equal to `FRONTEND_URL` and the session's `X-CSRF-Token`. Credentialed CORS permits only that origin. Auth/business responses use `Cache-Control: private, no-store`. Private browser data remains in memory and clears on logout, identity changes, expiry or authorization rejection. BroadcastChannel clears other tabs on login/logout. Previous-session responses cannot populate a new session.
 
@@ -33,7 +39,7 @@ Verified email is required by default (`OIDC_REQUIRE_VERIFIED_EMAIL=true`). Regi
 
 ## Permanent ownership
 
-`public.accounts.id` is the permanent application UUID. Verified `(identity_issuer, identity_subject)` maps the opaque external identity to that UUID. Email and display name are separate metadata and never ownership keys. Business tables and sessions reference `account_id`; composite foreign keys reject cross-account parent links. Pre-login transactions and the migration ledger are system metadata without user ownership.
+`<schema>.accounts.id` is the permanent application UUID. Verified `(identity_issuer, identity_subject)` maps the opaque external identity to that UUID. Email and display name are separate metadata and never ownership keys. Business tables and sessions reference `account_id`; composite foreign keys reject cross-account parent links. Pre-login transactions and the migration ledger are system metadata without user ownership.
 
 Synthetic development identities remain separate from real Casdoor users. Matching emails never silently merge identities or transfer fixtures. A deliberate transfer requires an explicit administrative decision.
 

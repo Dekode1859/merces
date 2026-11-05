@@ -46,7 +46,7 @@ class PostgresSessionStore(RpcSessionStore):
         super().__init__(self.call)
 
     def call(self, name, **params):
-        query = sql.SQL("SELECT public.{}({}) AS result").format(
+        query = sql.SQL("SELECT {}({}) AS result").format(
             sql.Identifier(name), sql.SQL(",").join(sql.Placeholder() for _ in params)
         )
         with self.database.connect() as connection:
