@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 from uuid import UUID
 
 from app.oidc_config import OidcConfig
+from app.supabase_config import DEFAULT_SCHEMA, configured_schema, validate_secret
 
 
 @dataclass(frozen=True)
@@ -21,9 +22,11 @@ class Runtime:
     supabase_secret_key: str = field(default="", repr=False)
     auth_mode: str = ""
     oidc: OidcConfig | None = None
+    supabase_schema: str = DEFAULT_SCHEMA
 
     @classmethod
     def environment(cls, env: Mapping[str, str]):
+        schema = configured_schema(env)
         mode = env.get("APP_MODE", "")
         if mode not in ("development", "staging", "production"):
             raise RuntimeError(
@@ -69,10 +72,7 @@ class Runtime:
                 or parsed.username
             ):
                 raise RuntimeError("SUPABASE_URL must be an HTTPS project origin.")
-            if not key or key.startswith("sb_publishable_"):
-                raise RuntimeError(
-                    "SUPABASE_SECRET_KEY must be a server-only secret key."
-                )
+            validate_secret(key)
             if deployed or auth_mode == "oidc":
                 if any(value for name, value in env.items() if name.startswith("DEV_")):
                     raise RuntimeError("Production refuses DEV_* configuration.")
@@ -81,6 +81,7 @@ class Runtime:
                     supabase_url=url,
                     database_backend=backend,
                     supabase_secret_key=key,
+                    supabase_schema=schema,
                     auth_mode="oidc",
                     oidc=OidcConfig.environment(env, mode),
                 )
@@ -96,6 +97,7 @@ class Runtime:
                 signing_key=signing_key,
                 database_backend=backend,
                 supabase_secret_key=key,
+                supabase_schema=schema,
                 auth_mode="development",
             )
         if deployed:
@@ -114,6 +116,7 @@ class Runtime:
             return cls(
                 mode,
                 env["DATABASE_URL"],
+                supabase_schema=schema,
                 auth_mode="oidc",
                 oidc=OidcConfig.environment(env, mode),
             )
@@ -141,6 +144,7 @@ class Runtime:
             return cls(
                 mode,
                 local_path=path,
+                supabase_schema=schema,
                 auth_mode="oidc",
                 oidc=OidcConfig.environment(env, mode),
             )
@@ -156,6 +160,7 @@ class Runtime:
         return cls(
             mode,
             local_path=path,
+            supabase_schema=schema,
             subject=subject,
             signing_key=key,
             auth_mode="development",

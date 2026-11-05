@@ -9,8 +9,6 @@ import os
 from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
-from urllib.error import HTTPError
-from urllib.request import Request, urlopen
 from uuid import UUID, uuid4
 
 import httpx2
@@ -19,6 +17,7 @@ from PIL import Image
 from app.development.identity import DevelopmentIdentityProvider
 from app.main import create_app
 from app.runtime import Runtime
+from app.supabase_rest import SupabaseRest
 from workflows.local import running_server
 
 
@@ -323,36 +322,68 @@ def verify_public_access(runtime, key):
         raise RuntimeError(
             "Set SUPABASE_PUBLISHABLE_KEY to verify direct public access is denied."
         )
-    for resource, body in [
-        ("accounts?select=id&limit=1", None),
-        (
-            "rpc/merces_commit_records",
-            {"p_account": runtime.subject, "p_revision": 0, "p_operations": []},
-        ),
-    ]:
-        request = Request(
-            runtime.supabase_url + "/rest/v1/" + resource,
-            data=json.dumps(body).encode() if body is not None else None,
-            headers={
-                "apikey": key,
-                "Accept-Profile": "public",
-                "Content-Profile": "public",
-                "Content-Type": "application/json",
-            },
-        )
-        try:
-            with urlopen(request, timeout=20):
+    # Confirm the selected schema is usable before interpreting any denied probe.
+    api = SupabaseRest(
+        runtime.supabase_url, runtime.supabase_secret_key, runtime.supabase_schema
+    )
+    try:
+        api.request("GET", "accounts", params={"select": "id", "limit": 1})
+        paths = api.request("GET", "")["paths"]
+        for name in (
+            "merces_resolve_account",
+            "merces_commit_records",
+            "merces_auth_begin",
+            "merces_auth_consume",
+            "merces_auth_create_session",
+            "merces_auth_session",
+            "merces_auth_revoke",
+        ):
+            if f"/rpc/{name}" not in paths:
+                raise RuntimeError(f"Required RPC is unavailable: {name}")
+    finally:
+        api.close()
+    headers = {
+        "apikey": key,
+        "Accept-Profile": runtime.supabase_schema,
+        "Content-Profile": runtime.supabase_schema,
+        "Content-Type": "application/json",
+    }
+    if not key.startswith("sb_publishable_"):
+        headers["Authorization"] = f"Bearer {key}"
+    with httpx2.Client(timeout=20) as client:
+        for resource, body in [
+            ("accounts?select=id&limit=1", None),
+            (
+                "rpc/merces_commit_records",
+                {"p_account": runtime.subject, "p_revision": 0, "p_operations": []},
+            ),
+        ]:
+            reply = client.request(
+                "GET" if body is None else "POST",
+                api.url + resource,
+                json=body,
+                headers=headers,
+            )
+            if reply.is_success:
                 raise RuntimeError("Public Data API access was unexpectedly allowed.")
-        except HTTPError as error:
-            if error.code not in (401, 403):
+            try:
+                sqlstate = reply.json().get("code")
+            except (ValueError, AttributeError):
+                sqlstate = None
+            if reply.status_code not in (401, 403) or sqlstate != "42501":
                 raise RuntimeError(
-                    f"Unexpected public Data API status: {error.code}"
+                    "Expected database permission denial; "
+                    f"got HTTP {reply.status_code}."
                 ) from None
 
 
 def main():
     runtime = Runtime.environment(os.environ)
-    if runtime.mode != "development" or runtime.database_backend != "supabase-rest":
+    if (
+        runtime.mode != "development"
+        or runtime.database_backend != "supabase-rest"
+        or runtime.auth_mode != "development"
+    ):
         raise RuntimeError(
             "This workflow requires development identities with supabase-rest storage."
         )
@@ -375,11 +406,13 @@ def main():
                     "hosted Supabase REST database"
                 ),
                 "accounts": subjects,
+                "supabase_url": runtime.supabase_url,
+                "supabase_schema": runtime.supabase_schema,
                 "sample_invoices": [data[1]["id"] for data in seeded],
                 "checks": verification.checks,
                 "public_access": "denied for table and RPC",
                 "limitations": [
-                    "Provider authentication is not integrated or verified."
+                    "Real OIDC login is not verified by this development-identity run."
                 ],
             },
             indent=2,

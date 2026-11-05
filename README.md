@@ -45,7 +45,9 @@ Open http://127.0.0.1:5173. Development login/sign-up and OTP permit blank input
 ## Supabase REST database integration
 
 The database integration uses Supabase's REST Data API without a Supabase SDK.
-Application tables live in `public`; only the backend holds the secret key.
+Application tables and sessions use `SUPABASE_SCHEMA` (default `merces`);
+only the backend holds the secret key. Cloud and self-hosted instances use the
+same schema initialization and REST storage code.
 See [setup, schema, access model and verification](backend/SUPABASE.md).
 All amounts are INR; domestic GST and unregistered/no-tax invoices are supported.
 Account-scoped caches and pooled REST connections speed up repeated navigation.
@@ -66,8 +68,11 @@ In another terminal, start the second permanent development account:
 uv run --env-file .env python -m workflows.frontend --account secondary --port 5174
 ```
 
+The migration command needs SQL access; skip it when initialization was already
+completed through Studio. Runtime REST operations do not need `DATABASE_URL`.
+
 The two browser workspaces use different signed development identities and the
-same hosted database. Provider authentication remains separate work. Production
+same hosted database. Real login uses the separately configured OIDC provider. Production
 configuration uses `APP_MODE=production` and refuses all `DEV_*` settings. No
 hosting is provisioned by these commands.
 

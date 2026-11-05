@@ -17,6 +17,7 @@ import httpx2
 from app.cache import TTLCache
 from app.errors import ApiError
 from app.record_transaction import RecordTransaction
+from app.supabase_config import configured_schema, schema_name
 from app.workspace.schemas import SettingsPatch
 
 logger = logging.getLogger(__name__)
@@ -36,9 +37,10 @@ TABLES = {
 
 
 class SupabaseRest:
-    def __init__(self, url, key):
+    def __init__(self, url, key, schema=None):
         self.url = url.rstrip("/") + "/rest/v1/"
         self.key = key
+        self.schema = configured_schema() if schema is None else schema_name(schema)
         self.client = None
         self.lock = Lock()
         self.users = 0
@@ -70,8 +72,8 @@ class SupabaseRest:
     def request(self, method, resource, *, params=None, body=None, count=False):
         headers = {
             "apikey": self.key,
-            "Accept-Profile": "public",
-            "Content-Profile": "public",
+            "Accept-Profile": self.schema,
+            "Content-Profile": self.schema,
             "Content-Type": "application/json",
         }
         # Legacy service-role JWTs also work with local PostgREST test servers.
@@ -159,8 +161,8 @@ class SupabaseRest:
 
 
 class RestStore:
-    def __init__(self, url, key):
-        self.api = SupabaseRest(url, key)
+    def __init__(self, url, key, schema=None):
+        self.api = SupabaseRest(url, key, schema)
         self.identities = TTLCache(capacity=1024)
 
     def resolve_account(self, identity):

@@ -2,16 +2,19 @@ import logging
 from contextlib import contextmanager
 
 import psycopg
+from psycopg import sql
 from psycopg.rows import dict_row
 
 from app.errors import ApiError
+from app.supabase_config import configured_schema, schema_name
 
 logger = logging.getLogger(__name__)
 
 
 class PostgresDatabase:
-    def __init__(self, database_url: str):
+    def __init__(self, database_url: str, schema: str | None = None):
         self.database_url = database_url
+        self.schema = configured_schema() if schema is None else schema_name(schema)
 
     @contextmanager
     def connect(self):
@@ -21,6 +24,11 @@ class PostgresDatabase:
             with psycopg.connect(
                 self.database_url, row_factory=dict_row, connect_timeout=5
             ) as connection:
+                connection.execute(
+                    sql.SQL("SET LOCAL search_path TO {}").format(
+                        sql.Identifier(self.schema)
+                    )
+                )
                 yield connection
         except psycopg.OperationalError as error:
             logger.error("PostgreSQL operation failed: %s", type(error).__name__)

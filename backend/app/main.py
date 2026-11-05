@@ -28,6 +28,7 @@ from app.invoices.service import InvoiceService
 from app.profiles.repository import PostgresProfiles, Profiles
 from app.profiles.schemas import IssuerInput, IssuerPatch, IssuerProfile
 from app.runtime import Runtime
+from app.supabase_config import configured_schema
 from app.workspace.repository import WorkspaceRepository
 from app.workspace.routes import workspace_router
 
@@ -42,7 +43,12 @@ def create_app(
     if runtime is None:
         if database_url is not None or supabase_url is not None:
             # Explicit dependency construction is used by contract/integration tests.
-            runtime = Runtime("production", database_url or "", supabase_url or "")
+            runtime = Runtime(
+                "production",
+                database_url or "",
+                supabase_url or "",
+                supabase_schema=configured_schema(),
+            )
         else:
             try:
                 runtime = Runtime.environment(os.environ)
@@ -81,7 +87,11 @@ def create_app(
 
             if not runtime.supabase_url or not runtime.supabase_secret_key:
                 raise RuntimeError("Supabase REST requires project URL and secret key.")
-            store = RestStore(runtime.supabase_url, runtime.supabase_secret_key)
+            store = RestStore(
+                runtime.supabase_url,
+                runtime.supabase_secret_key,
+                runtime.supabase_schema,
+            )
             rest_store = store
         else:
             from app.development.storage import LocalStore
@@ -96,7 +106,7 @@ def create_app(
         assets = RecordAssets(store)
         invoices = store
     else:
-        database = PostgresDatabase(runtime.database_url)
+        database = PostgresDatabase(runtime.database_url, runtime.supabase_schema)
         profiles = PostgresProfiles(database)
         accounts = WorkspaceRepository(database)
         assets = AssetRepository(database)
