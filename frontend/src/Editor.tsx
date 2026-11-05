@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { Button, Checkbox, Select, Textarea } from "@mantine/core";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type {
   Client,
   Draft,
@@ -6,16 +7,44 @@ import type {
   Invoice,
   InvoiceTax,
   LineInput,
+  IssuerInput,
+  ClientInput,
 } from "./contracts";
 import { api, ApiError } from "./api";
-import { ClientForm } from "./Profiles";
+import { ClientFields, ClientForm } from "./Profiles";
 import { ClientSelect } from "./ClientSelect";
-import { calculate, draftInput } from "./invoice-model";
+import { blankService, calculate, draftInput, meaningfulNewInvoice } from "./invoice-model";
 import { Confirm, ErrorNotice, Field, Modal } from "./ui";
 import { useFormats } from "./format";
 
+export type EditorSeed = { input: DraftInput; issuer: IssuerInput | null; client: Client | null };
+
+const clientOverridePaths = [
+  "entity_type", "display_name", "legal_name", "contact.name", "contact.email",
+  "contact.phone", "billing_address.line1", "billing_address.line2",
+  "billing_address.city", "billing_address.state", "billing_address.postal_code",
+  "billing_address.country", "tax_info.pan", "tax_info.gstin",
+] as const;
+
+function invoiceClient(client: ClientInput, overrides: DraftInput["overrides"]): ClientInput {
+  const result = structuredClone(client);
+  for (const path of clientOverridePaths) {
+    const key = `client.${path}`;
+    if (!Object.hasOwn(overrides ?? {}, key)) continue;
+    const parts = path.split(".");
+    let target = result as unknown as Record<string, unknown>;
+    for (const part of parts.slice(0, -1)) {
+      target = (target[part] ??= {}) as Record<string, unknown>;
+    }
+    target[parts.at(-1)!] = overrides![key];
+  }
+  return result;
+}
+
 export function Editor({
   initial,
+  seed,
+  persisted,
   done,
   leave,
   onDirty,
@@ -23,17 +52,22 @@ export function Editor({
 }: {
   onDirty: (v: boolean) => void;
   profile: () => void;
-  initial: Draft;
+  initial: Draft | null;
+  seed?: EditorSeed;
+  persisted?: (id: string) => void;
   done: (i: Invoice) => void;
   leave: () => void;
 }) {
   const { money, today } = useFormats();
-  const [body, setBody] = useState<DraftInput>(() => draftInput(initial)),
+  const [body, setBody] = useState<DraftInput>(() => {
+      const input = initial ? draftInput(initial) : seed!.input;
+      return { ...input, line_items: input.line_items?.length ? input.line_items : [blankService()] };
+    }),
     [draft, setDraft] = useState(initial),
-    [clients, setClients] = useState<Client[]>([]),
+    [clients, setClients] = useState<Client[]>(seed?.client ? [seed.client] : []),
     [issuerState, setIssuerState] = useState<string>(),
     [error, setError] = useState<unknown>(),
-    [status, setStatus] = useState("Saved"),
+    [status, setStatus] = useState(initial ? "Saved" : "Not saved"),
     [review, setReview] = useState(false),
     [createClient, setCreateClient] = useState(false),
     [syncClient, setSyncClient] = useState(false),
@@ -41,14 +75,17 @@ export function Editor({
     [conflict, setConflict] = useState<Draft | null>(null),
     [pending, setPending] = useState(false);
   const current = useRef(body),
-    saved = useRef(draftInput(initial)),
+    saved = useRef(body),
+    defaults = useRef(body),
     server = useRef(initial),
     saving = useRef<Promise<Draft> | null>(null),
     mounted = useRef(true),
     finalKey = useRef<string | null>(null),
     copyBody = JSON.stringify(body);
   current.current = body;
-  const dirty = JSON.stringify(body) !== JSON.stringify(saved.current);
+  const dirty = server.current
+    ? JSON.stringify(body) !== JSON.stringify(saved.current)
+    : meaningfulNewInvoice(body, defaults.current);
   useEffect(() => {
     onDirty(dirty);
   }, [dirty, onDirty]);
@@ -59,7 +96,7 @@ export function Editor({
     };
   }, []);
   useEffect(() => {
-    if (!initial.client_id) return;
+    if (!initial?.client_id) return;
     let active = true;
     api
       .client(initial.client_id)
@@ -77,7 +114,7 @@ export function Editor({
     return () => {
       active = false;
     };
-  }, [initial.client_id]);
+  }, [initial?.client_id]);
   useEffect(() => {
     let active = true;
     api
@@ -98,12 +135,13 @@ export function Editor({
     setStatus("Not saved");
     setError(null);
   }
-  async function save(): Promise<Draft> {
+  async function save(): Promise<Draft | null> {
     if (saving.current) {
       await saving.current;
       return save();
     }
-    if (JSON.stringify(current.current) === JSON.stringify(saved.current))
+    if (!server.current && !meaningfulNewInvoice(current.current, defaults.current)) return null;
+    if (server.current && JSON.stringify(current.current) === JSON.stringify(saved.current))
       return server.current;
     const value = structuredClone(current.current),
       base = saved.current;
@@ -115,10 +153,13 @@ export function Editor({
       ),
     ) as DraftInput;
     setStatus("Saving…");
-    const operation = api
-      .saveDraft(server.current.id, server.current.revision, patch)
+    const existing = server.current;
+    const operation = (existing
+      ? api.saveDraft(existing.id, existing.revision, patch)
+      : api.createDraft({ ...value, tax: JSON.stringify(value.tax) === JSON.stringify(defaults.current.tax) ? undefined : value.tax }))
       .then((result) => {
         server.current = result;
+        if (!existing && mounted.current) persisted?.(result.id);
         const remote = draftInput(result);
         const next = { ...remote };
         for (const key of Object.keys(current.current) as Array<
@@ -143,7 +184,7 @@ export function Editor({
         return result;
       })
       .catch(async (e) => {
-        if (e instanceof ApiError && e.code === "STALE_DRAFT_REVISION") {
+        if (e instanceof ApiError && e.code === "STALE_DRAFT_REVISION" && server.current) {
           const latest = await api.draft(server.current.id),
             remote = draftInput(latest);
           const local = current.current;
@@ -191,21 +232,20 @@ export function Editor({
     saving.current = operation;
     return operation;
   }
+  const saveLatest = useEffectEvent(save);
   useEffect(() => {
     if (!dirty || conflict || pending || discard || review) return;
     const timer = window.setTimeout(() => {
-      if (navigator.onLine) void save().catch(() => {});
-    }, 800);
+      if (navigator.onLine) void saveLatest().catch(() => {});
+    }, server.current ? 800 : 5000);
     return () => clearTimeout(timer);
-    // The serialized save reads the latest document through refs.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [copyBody, conflict, pending, discard, review]);
+  }, [copyBody, dirty, conflict, pending, discard, review]);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
     const reconnect = () => {
       let attempts = 0;
       const retry = () => {
-        void save().catch((e) => {
+        void saveLatest().catch((e) => {
           if (
             e instanceof ApiError &&
             e.code === "CONNECTION_ERROR" &&
@@ -234,6 +274,12 @@ export function Editor({
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
+  const issuer = draft?.resolved_issuer ?? seed?.issuer;
+  const masterClient = body.client_id
+    ? clients.find((client) => client.id === body.client_id)
+      ?? (draft?.client_id === body.client_id ? draft.resolved_client : seed?.client)
+    : null;
+  const client = masterClient ? invoiceClient(masterClient, body.overrides) : null;
   const lines = body.line_items ?? [],
     tax = body.tax ?? { enabled: false },
     totals = calculate(lines, tax, issuerState);
@@ -253,7 +299,7 @@ export function Editor({
     <>
       <header className="page-header">
         <div>
-          <button
+          <Button variant="subtle"
             className="text-button"
             onClick={() => {
               if (!dirty || window.confirm("Leave with unsaved changes?"))
@@ -261,7 +307,7 @@ export function Editor({
             }}
           >
             ← Invoices
-          </button>
+          </Button>
           <h1>New invoice</h1>
         </div>
         <div className="actions">
@@ -271,15 +317,15 @@ export function Editor({
           >
             {status}
           </span>
-          <button
+          <Button
             onClick={() => void save().catch(() => {})}
             disabled={!dirty || pending}
           >
             Save draft
-          </button>
-          <button
+          </Button>
+          <Button variant="filled"
             className="primary"
-            disabled={!!conflict || pending || status === "Saving…"}
+            disabled={!!conflict || pending || status === "Saving…" || (!server.current && !dirty)}
             onClick={async () => {
               try {
                 await save();
@@ -294,11 +340,11 @@ export function Editor({
             }}
           >
             Review invoice <span aria-hidden="true">→</span>
-          </button>
+          </Button>
         </div>
       </header>
       <ErrorNotice error={error} />
-      {pending && <button onClick={leave}>Return to invoices</button>}
+      {pending && <Button onClick={leave}>Return to invoices</Button>}
       <div className="editor-layout">
         <fieldset className="editor-form" disabled={pending}>
           <section className="form-section">
@@ -309,7 +355,7 @@ export function Editor({
                 selectedName={
                   clients.find((client) => client.id === body.client_id)
                     ?.display_name ??
-                  draft.resolved_client?.display_name ??
+                  draft?.resolved_client?.display_name ??
                   "Loading client…"
                 }
                 error={fieldError("client_id")}
@@ -323,9 +369,9 @@ export function Editor({
                 }}
               />
               <div className="field inline-action">
-                <button onClick={() => setCreateClient(true)}>
+                <Button onClick={() => setCreateClient(true)}>
                   + New client
-                </button>
+                </Button>
               </div>
               <Field
                 label="Issue date"
@@ -342,43 +388,35 @@ export function Editor({
                 onChange={(e) => edit({ due_date: e.target.value || null })}
               />
             </div>
-            <details>
-              <summary>Invoice-only client details</summary>
+          </section>
+          <section className="form-section">
+            <details className="client-details" open key={body.client_id ?? "no-client"}>
+              <summary>Client information</summary>
+              {!body.client_id ? <p className="muted">Select a client to see their billing details.</p> : <>
               <p className="muted">
                 These changes apply to this invoice. The saved client stays
                 unchanged.
               </p>
-              {(
-                [
-                  "display_name",
-                  "contact.email",
-                  "billing_address.line1",
-                  "billing_address.city",
-                ] as const
-              ).map((path) => (
-                <Field
-                  key={path}
-                  label={
-                    path === "display_name"
-                      ? "Client name"
-                      : path === "contact.email"
-                        ? "Client email"
-                        : path === "billing_address.line1"
-                          ? "Client address"
-                          : "Client city"
+              {client && <ClientFields
+                value={client}
+                fieldErrors={error instanceof ApiError ? Object.fromEntries(error.fields.map((field) => [
+                  field.path.replace(/^client\./, ""), field.message,
+                ])) : undefined}
+                change={(next) => {
+                  const overrides = { ...body.overrides };
+                  const read = (value: ClientInput, path: string) => {
+                    let result: unknown = value;
+                    for (const part of path.split(".")) result = (result as Record<string, unknown> | null)?.[part];
+                    return (result ?? null) as string | null;
+                  };
+                  for (const path of clientOverridePaths) {
+                    const value = read(next, path);
+                    if (value !== read(client, path)) overrides[`client.${path}`] = value;
                   }
-                  placeholder="Use saved client value"
-                  value={body.overrides?.[`client.${path}`] ?? ""}
-                  onChange={(e) => {
-                    const overrides = { ...body.overrides };
-                    if (e.target.value)
-                      overrides[`client.${path}`] = e.target.value;
-                    else delete overrides[`client.${path}`];
-                    edit({ overrides });
-                  }}
-                />
-              ))}
-              <button
+                  edit({ overrides });
+                }}
+              />}
+              <Button
                 disabled={
                   !body.client_id ||
                   !Object.keys(body.overrides ?? {}).some((k) =>
@@ -388,7 +426,8 @@ export function Editor({
                 onClick={() => setSyncClient(true)}
               >
                 Save these changes to client
-              </button>
+              </Button>
+              </>}
             </details>
           </section>
           <section className="form-section">
@@ -415,22 +454,21 @@ export function Editor({
                       error={fieldError(`line_items.${i}.description`)}
                     />
                     <div className="line-numbers">
-                      <label className="field">
-                        <span>Bill by</span>
-                        <select
-                          aria-label={`Billing mode ${i + 1}`}
-                          value={l.billing_mode ?? "quantity"}
-                          onChange={(e) =>
-                            line(i, {
-                              billing_mode: e.target
-                                .value as LineInput["billing_mode"],
-                            })
-                          }
-                        >
-                          <option value="quantity">Quantity</option>
-                          <option value="hours">Hours</option>
-                        </select>
-                      </label>
+                      <Select
+                        className="field"
+                        label="Bill by"
+                        aria-label={`Billing mode ${i + 1}`}
+                        value={l.billing_mode ?? "quantity"}
+                        onChange={(next) =>
+                          line(i, {
+                            billing_mode: (next ?? "") as LineInput["billing_mode"],
+                          })
+                        }
+                        data={[
+                          { value: "quantity", label: "Quantity" },
+                          { value: "hours", label: "Hours" },
+                        ]}
+                      />
                       <Field
                         label={
                           l.billing_mode === "hours" ? "Hours" : "Quantity"
@@ -470,7 +508,7 @@ export function Editor({
                       </div>
                     </div>
                     <div className="actions line-actions">
-                      <button
+                      <Button variant="subtle"
                         className="text-button"
                         disabled={i === 0}
                         onClick={() => {
@@ -480,48 +518,39 @@ export function Editor({
                         }}
                       >
                         Move up
-                      </button>
-                      <button
+                      </Button>
+                      <Button variant="subtle" color="red"
                         className="text-button destructive"
                         onClick={() =>
                           edit({ line_items: lines.filter((_, j) => j !== i) })
                         }
                       >
                         Remove
-                      </button>
+                      </Button>
                     </div>
                   </div>
                 </div>
               ))}
             </div>
-            <button
+            <Button
               onClick={() =>
                 edit({
                   line_items: [
                     ...lines,
-                    {
-                      description: "",
-                      billing_mode: "quantity",
-                      quantity_value: "1",
-                      unit_rate: null,
-                    },
+                    blankService(),
                   ],
                 })
               }
             >
               + Add service
-            </button>
+            </Button>
           </section>
           <section className="form-section">
             <h2>Tax & notes</h2>
-            <label className="check">
-              <input
-                type="checkbox"
+            <Checkbox className="check" label="Include GST"
                 checked={tax.enabled ?? false}
                 onChange={(e) => taxEdit({ enabled: e.target.checked })}
-              />{" "}
-              Include GST
-            </label>
+              />
             {tax.enabled && (
               <div className="form-grid">
                 <Field
@@ -540,35 +569,31 @@ export function Editor({
                     taxEdit({ place_of_supply: e.target.value || null })
                   }
                 />
-                <label className="check">
-                  <input
-                    type="checkbox"
+                <Checkbox className="check" label="Reverse charge"
                     checked={tax.reverse_charge ?? false}
                     onChange={(e) =>
                       taxEdit({ reverse_charge: e.target.checked })
                     }
-                  />{" "}
-                  Reverse charge
-                </label>
+                  />
               </div>
             )}
-            <label className="field">
-              <span>Notes</span>
-              <textarea
+            <Textarea className="field" label="Notes"
                 aria-label="Notes"
                 rows={3}
                 value={body.notes ?? ""}
                 onChange={(e) => edit({ notes: e.target.value || null })}
                 maxLength={10000}
               />
-            </label>
           </section>
-          <button
+          <Button variant="subtle" color="red"
             className="text-button destructive"
-            onClick={() => setDiscard(true)}
+            onClick={() => {
+              if (!server.current && !dirty) leave();
+              else setDiscard(true);
+            }}
           >
-            Delete draft
-          </button>
+            {server.current ? "Delete draft" : "Discard invoice"}
+          </Button>
         </fieldset>
         <aside className="editor-summary">
           <div className="document-label">
@@ -603,11 +628,11 @@ export function Editor({
           <div className="summary-parties">
             <small>FROM</small>
             <strong>
-              {draft.resolved_issuer?.display_name || "Billing profile missing"}
+              {issuer?.display_name || "Billing profile missing"}
             </strong>
-            <button className="text-button" onClick={profile}>
+            <Button variant="subtle" className="text-button" onClick={profile}>
               Edit billing profile
-            </button>
+            </Button>
             <small>BILL TO</small>
             <strong>
               {body.overrides?.["client.display_name"] ||
@@ -636,25 +661,11 @@ export function Editor({
             const overrides = body.overrides ?? {};
             const updated = await api.saveClient(
               {
-                display_name:
-                  overrides["client.display_name"] ?? client.display_name,
-                legal_name: client.legal_name,
-                entity_type: client.entity_type,
-                contact: {
-                  ...client.contact,
-                  email:
-                    overrides["client.contact.email"] ?? client.contact?.email,
-                },
-                billing_address: {
-                  ...client.billing_address,
-                  line1:
-                    overrides["client.billing_address.line1"] ??
-                    client.billing_address?.line1,
-                  city:
-                    overrides["client.billing_address.city"] ??
-                    client.billing_address?.city,
-                },
-                tax_info: client.tax_info,
+                ...invoiceClient({
+                  display_name: client.display_name, legal_name: client.legal_name,
+                  entity_type: client.entity_type, contact: client.contact,
+                  billing_address: client.billing_address, tax_info: client.tax_info,
+                }, overrides),
               },
               client.id,
             );
@@ -664,8 +675,8 @@ export function Editor({
           }}
         >
           <p>
-            The invoice-specific name, email, address and city will also be
-            saved to this client for future invoices. Issued invoices remain
+            These invoice-specific client details will also be saved to this
+            client for future invoices. Issued invoices remain
             unchanged.
           </p>
         </Confirm>
@@ -682,6 +693,7 @@ export function Editor({
           action={async () => {
             if (conflict) throw new Error("Resolve the draft conflict first.");
             const latest = await save();
+            if (!latest) throw new Error("Add invoice details before finalizing.");
             finalKey.current ??= crypto.randomUUID();
             try {
               let result;
@@ -724,26 +736,26 @@ export function Editor({
             <div>
               <small>From</small>
               <strong>
-                {draft.resolved_issuer?.display_name ||
+                {issuer?.display_name ||
                   "Billing profile missing"}
               </strong>
               <p>
-                {draft.resolved_issuer?.billing_address?.line1}
+                {issuer?.billing_address?.line1}
                 <br />
-                {draft.resolved_issuer?.billing_address?.city}
+                {issuer?.billing_address?.city}
               </p>
             </div>
             <div>
               <small>Bill to</small>
               <strong>
-                {draft.resolved_client?.display_name || "Client missing"}
+                {client?.display_name || "Client missing"}
               </strong>
               <p>
-                {draft.resolved_client?.billing_address?.line1}
+                {client?.billing_address?.line1}
                 <br />
-                {draft.resolved_client?.billing_address?.city}
+                {client?.billing_address?.city}
                 <br />
-                {draft.resolved_client?.contact?.email}
+                {client?.contact?.email}
               </p>
             </div>
           </div>
@@ -787,19 +799,19 @@ export function Editor({
       )}
       {discard && (
         <Confirm
-          title="Delete this draft?"
+          title={server.current ? "Delete this draft?" : "Discard this invoice?"}
           destructive
-          label="Delete draft"
+          label={server.current ? "Delete draft" : "Discard invoice"}
           close={() => setDiscard(false)}
           action={async () => {
             if (saving.current) await saving.current;
-            await api.deleteDraft(draft.id);
+            if (server.current) await api.deleteDraft(server.current.id);
             leave();
           }}
         >
           <p>
-            This permanently deletes the draft. Your saved clients and billing
-            profile will remain.
+            {server.current ? "This permanently deletes the draft." : "This discards the unsaved invoice."}
+            {" "}Your saved clients and billing profile will remain.
           </p>
         </Confirm>
       )}
@@ -826,7 +838,7 @@ export function Editor({
             </div>
           </div>
           <footer>
-            <button
+            <Button
               onClick={() => {
                 server.current = conflict;
                 saved.current = draftInput(conflict);
@@ -838,8 +850,8 @@ export function Editor({
               }}
             >
               Use saved version
-            </button>
-            <button
+            </Button>
+            <Button variant="filled"
               className="primary"
               onClick={() => {
                 const remote = draftInput(conflict);
@@ -864,7 +876,7 @@ export function Editor({
               }}
             >
               Keep my edits & save
-            </button>
+            </Button>
           </footer>
         </Modal>
       )}

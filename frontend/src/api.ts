@@ -16,6 +16,7 @@ import type {
   MoneySummary,
   ClientSummary,
   DraftPage,
+  IndianState,
 } from "./contracts";
 import { privateCache } from "./private-cache";
 import { sessionFetch } from "./session";
@@ -84,6 +85,7 @@ export function query(values: Record<string, string | number | undefined>) {
   return `?${params}`;
 }
 export const api = {
+  indiaLocations: () => request<IndianState[]>("/locations/india"),
   me: (fresh = false) => fresh
     ? privateCache.load("/me", () => fetchRequest<Account>("/me"), false)
     : request<Account>("/me"),

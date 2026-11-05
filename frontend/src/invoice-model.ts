@@ -1,4 +1,20 @@
 import type { Draft, DraftInput, LineInput, InvoiceTax } from "./contracts";
+export const blankService = (): LineInput => ({
+  description: "", billing_mode: "quantity", quantity_value: "1", unit_rate: null,
+});
+
+export function meaningfulNewInvoice(value: DraftInput, defaults: DraftInput) {
+  return !!value.client_id || !!value.notes?.trim()
+    || value.issue_date !== defaults.issue_date
+    || value.due_date !== defaults.due_date
+    || value.template_id !== defaults.template_id
+    || JSON.stringify(value.tax) !== JSON.stringify(defaults.tax)
+    || Object.values(value.overrides ?? {}).some((value) => value?.trim())
+    || (value.line_items ?? []).some((line) => line.description?.trim()
+      || (line.billing_mode ?? "quantity") !== "quantity"
+      || (line.quantity_value != null && line.quantity_value !== "1")
+      || line.unit_rate != null || !!line.sac_code?.trim());
+}
 export const draftInput = (d: Draft): DraftInput => ({
   client_id: d.client_id,
   issue_date: d.issue_date,

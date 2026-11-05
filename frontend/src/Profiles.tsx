@@ -1,3 +1,5 @@
+import { useForm } from "@mantine/form";
+import { Button, Checkbox, FileInput, Select } from "@mantine/core";
 import { useEffect, useState } from "react";
 import type {
   Client,
@@ -9,6 +11,8 @@ import type {
 } from "./contracts";
 import { api, ApiError, asset, assetUrl, removeAsset } from "./api";
 import { ErrorNotice, Field, Modal } from "./ui";
+import { validateTaxProfile } from "./profile-validation";
+import { IndiaLocationFields } from "./IndiaLocationFields";
 
 const emptyParty: ClientInput = {
   display_name: "",
@@ -29,15 +33,20 @@ export function PartyFields({
   value,
   change,
   errors,
+  fieldErrors,
+  clientContact = false,
 }: {
   value: ClientInput | IssuerInput;
   change: (v: ClientInput | IssuerInput) => void;
   errors?: unknown;
+  fieldErrors?: Record<string, string>;
+  clientContact?: boolean;
 }) {
   const fieldError = (path: string) =>
-    errors instanceof ApiError
+    fieldErrors?.[path] ??
+    (errors instanceof ApiError
       ? errors.fields.find((e) => e.path === path)?.message
-      : undefined;
+      : undefined);
   return (
     <>
       <div className="form-grid">
@@ -51,26 +60,27 @@ export function PartyFields({
         />
         <Field
           label="Legal name"
+          maxLength={200}
           value={value.legal_name ?? ""}
           onChange={(e) =>
             change({ ...value, legal_name: e.target.value || null })
           }
         />
-        <label className="field">
-          <span>Entity type</span>
-          <select
-            value={value.entity_type ?? "individual"}
-            onChange={(e) =>
-              change({
-                ...value,
-                entity_type: e.target.value as "individual" | "organization",
-              })
-            }
-          >
-            <option value="individual">Individual</option>
-            <option value="organization">Organization</option>
-          </select>
-        </label>
+        <Select
+          className="field"
+          label="Entity type"
+          value={value.entity_type ?? "individual"}
+          onChange={(next) =>
+            change({
+              ...value,
+              entity_type: (next ?? "") as "individual" | "organization",
+            })
+          }
+          data={[
+            { value: "individual", label: "Individual" },
+            { value: "organization", label: "Organization" },
+          ]}
+        />
         <Field
           label="Email"
           type="email"
@@ -83,9 +93,14 @@ export function PartyFields({
           }
           error={fieldError("contact.email")}
         />
+        {clientContact && <Field label="Contact person"
+          value={(value as ClientInput).contact?.name ?? ""} maxLength={200}
+          error={fieldError("contact.name")}
+          onChange={(event) => change({ ...(value as ClientInput), contact: { ...value.contact, name: event.target.value || null } })} />}
         <Field
           label="Phone"
           type="tel"
+          maxLength={50}
           value={value.contact?.phone ?? ""}
           onChange={(e) =>
             change({
@@ -98,7 +113,7 @@ export function PartyFields({
       <h3>Billing address</h3>
       <div className="form-grid">
         {(
-          ["line1", "line2", "city", "state", "postal_code", "country"] as const
+          ["line1", "line2"] as const
         ).map((key) => (
           <Field
             key={key}
@@ -106,13 +121,10 @@ export function PartyFields({
               {
                 line1: "Address line 1",
                 line2: "Address line 2",
-                city: "City",
-                state: "State",
-                postal_code: "Postal code",
-                country: "Country code",
               }[key]
             }
             value={value.billing_address?.[key] ?? ""}
+            maxLength={200}
             onChange={(e) =>
               change({
                 ...value,
@@ -125,10 +137,44 @@ export function PartyFields({
             error={fieldError(`billing_address.${key}`)}
           />
         ))}
+        <IndiaLocationFields
+          address={value.billing_address ?? {}}
+          change={(billing_address) => change({ ...value, billing_address })}
+          errors={fieldErrors ?? (errors instanceof ApiError
+            ? Object.fromEntries(errors.fields.map((field) => [field.path, field.message])) : undefined)}
+        />
+        <Field label="Postal code" maxLength={30}
+          value={value.billing_address?.postal_code ?? ""}
+          onChange={(event) => change({ ...value, billing_address: { ...value.billing_address, postal_code: event.target.value } })}
+          error={fieldError("billing_address.postal_code")} />
+        <Field label="Country code" required pattern="[A-Z]{2}"
+          formatMessage="Use a two-letter uppercase country code, such as IN."
+          value={value.billing_address?.country ?? "IN"}
+          onChange={(event) => change({ ...value, billing_address: { ...value.billing_address, country: event.target.value } })}
+          error={fieldError("billing_address.country")} />
       </div>
     </>
   );
 }
+export function ClientFields({ value, change, errors, fieldErrors }: {
+  value: ClientInput;
+  change: (value: ClientInput) => void;
+  errors?: unknown;
+  fieldErrors?: Record<string, string>;
+}) {
+  const fieldError = (path: string) => fieldErrors?.[path]
+    ?? (errors instanceof ApiError ? errors.fields.find((field) => field.path === path)?.message : undefined);
+  return <>
+    <PartyFields clientContact value={value} change={(next) => change(next as ClientInput)} errors={errors} fieldErrors={fieldErrors} />
+    <h3>Tax details</h3>
+    <div className="form-grid">
+      {(["pan", "gstin"] as const).map((key) => <Field key={key} label={key.toUpperCase()}
+        value={value.tax_info?.[key] ?? ""} error={fieldError(`tax_info.${key}`)}
+        onChange={(event) => change({ ...value, tax_info: { ...value.tax_info, [key]: event.target.value || null } })} />)}
+    </div>
+  </>;
+}
+
 export function ClientForm({
   client,
   saved,
@@ -138,78 +184,43 @@ export function ClientForm({
   saved: (c: Client) => void;
   close: () => void;
 }) {
-  const [value, setValue] = useState<ClientInput>(() =>
-      client
-        ? {
-            display_name: client.display_name,
-            legal_name: client.legal_name,
-            entity_type: client.entity_type,
-            billing_address: client.billing_address,
-            contact: client.contact,
-            tax_info: client.tax_info,
-          }
-        : structuredClone(emptyParty),
-    ),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState<unknown>();
+  // Controlled values keep the shared party/address fields in sync as a group.
+  const form = useForm<ClientInput>({
+    mode: "controlled",
+    initialValues: client ? {
+      display_name: client.display_name,
+      legal_name: client.legal_name,
+      entity_type: client.entity_type,
+      billing_address: client.billing_address,
+      contact: client.contact,
+      tax_info: client.tax_info,
+    } : structuredClone(emptyParty),
+  });
+  const [error, setError] = useState<unknown>();
   return (
-    <Modal title={client ? "Edit client" : "New client"} close={close} wide>
+    <Modal title={client ? "Edit client" : "New client"} close={close} dismissible={!form.submitting} wide>
       <form
-        onSubmit={async (e) => {
-          e.preventDefault();
-          setBusy(true);
+        onSubmit={form.onSubmit(async (value) => {
           setError(null);
           try {
             saved(await api.saveClient(value, client?.id));
             close();
-          } catch (e) {
-            setError(e);
-          } finally {
-            setBusy(false);
+          } catch (error) {
+            setError(error);
           }
-        }}
+        })}
       >
         <div className="modal-body">
-          <PartyFields
-            value={value}
-            change={(v) => setValue(v as ClientInput)}
-            errors={error}
-          />
-          <h3>Tax details</h3>
-          <div className="form-grid">
-            <Field
-              label="PAN"
-              value={value.tax_info?.pan ?? ""}
-              onChange={(e) =>
-                setValue({
-                  ...value,
-                  tax_info: { ...value.tax_info, pan: e.target.value || null },
-                })
-              }
-            />
-            <Field
-              label="GSTIN"
-              value={value.tax_info?.gstin ?? ""}
-              onChange={(e) =>
-                setValue({
-                  ...value,
-                  tax_info: {
-                    ...value.tax_info,
-                    gstin: e.target.value || null,
-                  },
-                })
-              }
-            />
-          </div>
+          <ClientFields value={form.values} change={form.setValues} errors={error} />
           <ErrorNotice error={error} />
         </div>
         <footer>
-          <button type="button" onClick={close}>
+          <Button type="button" disabled={form.submitting} onClick={close}>
             Cancel
-          </button>
-          <button className="primary" disabled={busy}>
-            {busy ? "Saving…" : "Save client"}
-          </button>
+          </Button>
+          <Button variant="filled" type="submit" className="primary" loading={form.submitting}>
+            Save client
+          </Button>
         </footer>
       </form>
     </Modal>
@@ -238,7 +249,25 @@ export function Profile({ changed }: { changed: () => void }) {
     [error, setError] = useState<unknown>(),
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState(""),
+    [fieldErrors, setFieldErrors] = useState<Record<string, string>>({}),
+    [checkedTaxFields, setCheckedTaxFields] = useState<Record<string, boolean>>({}),
     [loaded, setLoaded] = useState(false);
+  function taxError(path: string) {
+    return (checkedTaxFields[path] ? validateTaxProfile(tax)[path] : undefined)
+      || fieldErrors[path];
+  }
+  function checkTaxField(path: string) {
+    setCheckedTaxFields((fields) => ({ ...fields, [path]: true }));
+  }
+  function editTax(next: TaxProfileInput, path: string) {
+    setTax(next);
+    setFieldErrors((errors) => ({ ...errors, [path]: "" }));
+  }
+  function focusInvalid(form: HTMLFormElement) {
+    requestAnimationFrame(() => {
+      form.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+    });
+  }
   async function load() {
     setError(null);
     const results = await Promise.allSettled([
@@ -323,28 +352,65 @@ export function Profile({ changed }: { changed: () => void }) {
           </p>
         </div>
       </header>
-      <ErrorNotice error={error} retry={() => void load()} />
+      {!loaded && <ErrorNotice error={error} retry={() => void load()} />}
       {!loaded && !error && <p role="status">Loading billing profile…</p>}
       {loaded && (
         <form
           className="settings-form"
           onSubmit={async (e) => {
             e.preventDefault();
-            setBusy(true);
+            const form = e.currentTarget;
             setError(null);
             setMessage("");
+            const errors = validateTaxProfile(tax);
+            setCheckedTaxFields({
+              pan: true,
+              "gst.gstin": true,
+              "gst.default_tax_rate": true,
+            });
+            setFieldErrors(errors);
+            if (Object.keys(errors).length) {
+              focusInvalid(form);
+              return;
+            }
+            setBusy(true);
+            let saving: "account" | "issuer" | "tax" = "account";
             try {
               await api.account(name);
+              changed();
+              saving = "issuer";
               await api.saveIssuer(value);
-              setMessage("Account and billing profile saved.");
-              await api.saveTax(tax);
+              saving = "tax";
+              const savedTax = {
+                ...tax,
+                pan: tax.pan?.trim() || null,
+                gst: {
+                  ...tax.gst,
+                  gstin: tax.gst?.registered ? tax.gst.gstin?.trim() || null : null,
+                  default_tax_rate: tax.gst?.registered
+                    ? tax.gst.default_tax_rate?.trim() || null : null,
+                },
+              };
+              await api.saveTax(savedTax);
+              setTax(savedTax);
               setMessage("Billing and tax profiles saved.");
               changed();
             } catch (e) {
-              setError(e);
+              if (e instanceof ApiError && e.fields.length) {
+                setFieldErrors(Object.fromEntries(e.fields.map((field) => [
+                  saving === "account" ? "name" : field.path, field.message,
+                ])));
+                setError(new Error("Correct the highlighted fields, then save again."));
+                focusInvalid(form);
+              } else setError(e);
             } finally {
               setBusy(false);
             }
+          }}
+          onChange={(event) => {
+            if (event.target instanceof HTMLInputElement && event.target.type === "file") return;
+            setMessage("");
+            setError(null);
           }}
         >
           <section className="form-section">
@@ -352,22 +418,28 @@ export function Profile({ changed }: { changed: () => void }) {
             <Field
               label="Your name"
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              maxLength={200}
+              error={fieldErrors.name}
+              onChange={(e) => {
+                setName(e.target.value);
+                setFieldErrors((errors) => ({ ...errors, name: "" }));
+              }}
             />
           </section>
           <section className="form-section">
             <h2>Billing profile</h2>
             <PartyFields
               value={value}
-              change={(v) => setValue(v as IssuerInput)}
-              errors={error}
+              change={(v) => {
+                setValue(v as IssuerInput);
+                setFieldErrors({});
+              }}
+              fieldErrors={fieldErrors}
             />
           </section>
           <section className="form-section">
             <h2>Tax registration</h2>
-            <label className="check">
-              <input
-                type="checkbox"
+            <Checkbox className="check" label="GST registered"
                 checked={tax.gst?.registered ?? false}
                 onChange={(e) =>
                   setTax({
@@ -378,15 +450,15 @@ export function Profile({ changed }: { changed: () => void }) {
                     gst: { ...tax.gst, registered: e.target.checked },
                   })
                 }
-              />{" "}
-              GST registered
-            </label>
+              />
             <div className="form-grid">
               <Field
                 label="PAN"
                 value={tax.pan ?? ""}
+                error={taxError("pan")}
+                onBlur={() => checkTaxField("pan")}
                 onChange={(e) =>
-                  setTax({ ...tax, pan: e.target.value || null })
+                  editTax({ ...tax, pan: e.target.value || null }, "pan")
                 }
               />
               {tax.gst?.registered && (
@@ -394,29 +466,31 @@ export function Profile({ changed }: { changed: () => void }) {
                   <Field
                     label="GSTIN"
                     value={tax.gst.gstin ?? ""}
+                    error={taxError("gst.gstin")}
+                    onBlur={() => checkTaxField("gst.gstin")}
                     onChange={(e) =>
-                      setTax({
+                      editTax({
                         ...tax,
                         gst: { ...tax.gst, gstin: e.target.value || null },
-                      })
+                      }, "gst.gstin")
                     }
                   />
                   <Field
                     label="Default GST rate (%)"
                     value={tax.gst.default_tax_rate ?? ""}
+                    error={taxError("gst.default_tax_rate")}
+                    onBlur={() => checkTaxField("gst.default_tax_rate")}
                     onChange={(e) =>
-                      setTax({
+                      editTax({
                         ...tax,
                         gst: {
                           ...tax.gst,
                           default_tax_rate: e.target.value || null,
                         },
-                      })
+                      }, "gst.default_tax_rate")
                     }
                   />
-                  <label className="check">
-                    <input
-                      type="checkbox"
+                  <Checkbox className="check" label="Reverse charge by default"
                       checked={
                         tax.gst.reverse_charge_applicable_by_default ?? false
                       }
@@ -430,9 +504,7 @@ export function Profile({ changed }: { changed: () => void }) {
                           },
                         })
                       }
-                    />{" "}
-                    Reverse charge by default
-                  </label>
+                    />
                 </>
               )}
             </div>
@@ -466,15 +538,20 @@ export function Profile({ changed }: { changed: () => void }) {
                     }[key]
                   }
                   value={value.payment_details?.[key] ?? ""}
-                  onChange={(e) =>
+                  maxLength={key === "international_payment_notes" ? 1000 : 200}
+                  error={fieldErrors[`payment_details.${key}`]}
+                  onChange={(e) => {
+                    setFieldErrors((errors) => ({
+                      ...errors, [`payment_details.${key}`]: "",
+                    }));
                     setValue({
                       ...value,
                       payment_details: {
                         ...value.payment_details,
                         [key]: e.target.value || null,
                       },
-                    })
-                  }
+                    });
+                  }}
                 />
               ))}
             </div>
@@ -487,10 +564,6 @@ export function Profile({ changed }: { changed: () => void }) {
                   id = value.branding?.[key];
                 return (
                   <div className="field" key={purpose}>
-                    <label htmlFor={purpose}>
-                      {purpose === "logo" ? "Logo" : "Signature"} · PNG/JPEG, up
-                      to 5 MiB
-                    </label>
                     {id && (
                       <img
                         className="asset-preview"
@@ -498,17 +571,18 @@ export function Profile({ changed }: { changed: () => void }) {
                         alt={purpose}
                       />
                     )}
-                    <input
-                      id={purpose}
-                      type="file"
+                    <FileInput
+                      label={purpose === "logo" ? "Logo" : "Signature"}
+                      description="PNG/JPEG, up to 5 MiB"
+                      placeholder="Choose an image"
                       accept="image/png,image/jpeg"
+                      fileInputProps={{ id: purpose }}
                       disabled={busy}
-                      onChange={(e) =>
-                        void upload(e.target.files?.[0], purpose)
-                      }
+                      value={null}
+                      onChange={(file) => void upload(file ?? undefined, purpose)}
                     />
                     {id && (
-                      <button
+                      <Button
                         type="button"
                         onClick={async () => {
                           try {
@@ -523,17 +597,18 @@ export function Profile({ changed }: { changed: () => void }) {
                         }}
                       >
                         Remove {purpose}
-                      </button>
+                      </Button>
                     )}
                   </div>
                 );
               })}
             </div>
           </section>
+          <ErrorNotice error={error} />
           <div className="actions">
-            <button className="primary" disabled={busy || !loaded}>
+            <Button variant="filled" type="submit" className="primary" loading={busy} disabled={!loaded}>
               {busy ? "Saving…" : "Save billing profile"}
-            </button>
+            </Button>
             <span role="status">{message}</span>
           </div>
         </form>
@@ -604,36 +679,34 @@ export function Settings({ changed }: { changed: () => void }) {
                   setValue({ ...value, timezone: e.target.value })
                 }
               />
-              <label className="field">
-                <span>Date format</span>
-                <select
-                  value={value.date_format}
-                  onChange={(e) =>
-                    setValue({
-                      ...value,
-                      date_format: e.target
-                        .value as SettingsPatch["date_format"],
-                    })
-                  }
-                >
-                  {["DD/MM/YYYY", "MM/DD/YYYY", "YYYY-MM-DD"].map((f) => (
-                    <option key={f}>{f}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="field">
-                <span>Invoice template</span>
-                <select value="standard-v1" onChange={() => {}}>
-                  <option value="standard-v1">Standard</option>
-                </select>
-              </label>
+              <Select
+                className="field"
+                label="Date format"
+                value={value.date_format}
+                onChange={(next) =>
+                  setValue({
+                    ...value,
+                    date_format: (next ?? "") as SettingsPatch["date_format"],
+                  })
+                }
+                data={["DD/MM/YYYY", "MM/DD/YYYY", "YYYY-MM-DD"]}
+              />
+              <Select
+                className="field"
+                label="Invoice template"
+                value="standard-v1"
+                onChange={() => {}}
+                data={[
+                  { value: "standard-v1", label: "Standard" },
+                ]}
+              />
             </div>
           </section>
 
           <div className="actions">
-            <button className="primary" disabled={busy}>
+            <Button variant="filled" type="submit" className="primary" loading={busy}>
               {busy ? "Saving…" : "Save settings"}
-            </button>
+            </Button>
             <span role="status">{message}</span>
           </div>
         </form>

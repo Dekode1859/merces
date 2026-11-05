@@ -1,3 +1,4 @@
+import { chooseOption } from "./select";
 import { test, expect, type APIRequestContext } from "@playwright/test";
 
 async function fixture(request: APIRequestContext) {
@@ -116,15 +117,13 @@ test("client history remains usable when its filters and page context change", a
       .locator("tbody")
       .getByRole("button", { name: client.display_name, exact: true }),
   ).toBeVisible();
-  await page
-    .getByRole("combobox", { name: "Client payment status", exact: true })
-    .selectOption("paid");
+  await chooseOption(page
+    .getByRole("combobox", { name: "Client payment status", exact: true }), "Paid");
   await expect(
     page.getByText("No invoices in this view", { exact: true }),
   ).toBeVisible();
-  await page
-    .getByRole("combobox", { name: "Client payment status", exact: true })
-    .selectOption("");
+  await chooseOption(page
+    .getByRole("combobox", { name: "Client payment status", exact: true }), "All payment states");
   await expect(
     page
       .locator("tbody")

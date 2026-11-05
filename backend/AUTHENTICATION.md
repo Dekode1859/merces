@@ -41,6 +41,13 @@ Verified email is required by default (`OIDC_REQUIRE_VERIFIED_EMAIL=true`). Regi
 
 `<schema>.accounts.id` is the permanent application UUID. Verified `(identity_issuer, identity_subject)` maps the opaque external identity to that UUID. Email and display name are separate metadata and never ownership keys. Business tables and sessions reference `account_id`; composite foreign keys reject cross-account parent links. Pre-login transactions and the migration ledger are system metadata without user ownership.
 
+At sign-in, `name` (or `preferred_username`) from the verified ID token initializes
+an empty account display name. When those claims are absent, the configured
+UserInfo endpoint may supply them after its subject matches the ID token.
+Existing names, including edits made in Profile, are preserved. Existing blank
+accounts pick up the provider name on their next sign-in; no schema change is
+needed. The workspace uses `/api/v1/me` for the greeting and account identity.
+
 Synthetic development identities remain separate from real Casdoor users. Matching emails never silently merge identities or transfer fixtures. A deliberate transfer requires an explicit administrative decision.
 
 ## Verification

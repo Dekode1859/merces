@@ -24,6 +24,7 @@ class TestProvider:
         self.subject = "opaque/alice"
         self.email = "alice@example.com"
         self.overrides = {}
+        self.userinfo = None
         self.header_type = "JWT"
         self.codes = {}
         self.redirects = set()
@@ -80,6 +81,7 @@ class TestProvider:
             "nonce": command["nonce"],
             "email": command["email"],
             "email_verified": True,
+            "name": command["subject"].rsplit("/", 1)[-1].title(),
             **self.overrides,
         }
         token = jwt.encode(
@@ -120,6 +122,11 @@ class TestProvider:
                     return self.reply(
                         {
                             "issuer": provider.url,
+                            **(
+                                {"userinfo_endpoint": provider.url + "/userinfo"}
+                                if provider.userinfo is not None
+                                else {}
+                            ),
                             "authorization_endpoint": provider.url + "/authorize",
                             "token_endpoint": provider.url + "/token",
                             "jwks_uri": provider.url + "/jwks",
@@ -136,6 +143,8 @@ class TestProvider:
                     if self.headers.get("User-Agent", "").startswith("Python-urllib"):
                         return self.reply({"error": "forbidden"}, 403)
                     return self.reply({"keys": [provider.jwk]})
+                if parsed.path == "/userinfo" and provider.userinfo is not None:
+                    return self.reply(provider.userinfo)
                 if parsed.path == "/authorize" and provider.interactive:
                     fields = "".join(
                         f'<input type="hidden" name="{html.escape(k)}" '

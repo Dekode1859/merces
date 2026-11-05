@@ -187,6 +187,7 @@ class Walkthrough:
             "Account updates preserve identity",
         )
         self.request("GET", "/settings")
+        self.request("GET", "/locations/india")
         self.request("PATCH", "/settings", json={"timezone": "Asia/Kolkata"})
         self.request("GET", "/issuer-profile", 404)
         self.request("GET", "/tax-profile", 404)

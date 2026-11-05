@@ -16,6 +16,7 @@ class Identity:
     issuer: str
     subject: str
     email: str | None = None
+    display_name: str = ""
 
 
 class IdentityVerifier(Protocol):

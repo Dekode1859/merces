@@ -146,4 +146,12 @@ test("client search failure offers retry inside the dropdown", async ({
     .click();
   await expect(dropdown.getByRole("option").first()).toBeVisible();
   await expect(dropdown.getByRole("alert")).toHaveCount(0);
+  const search = dropdown.getByRole("combobox", { name: "Search clients", exact: true });
+  await search.focus();
+  // The results scroller participates in the tab order only when it overflows.
+  for (let step = 0; step < 3 && await dropdown.count(); step++) {
+    await page.keyboard.press("Tab");
+  }
+  await expect(dropdown).toHaveCount(0);
+  await expect(page.getByRole("combobox", { name: "Client", exact: true })).not.toBeFocused();
 });

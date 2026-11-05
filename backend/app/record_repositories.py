@@ -67,7 +67,14 @@ class RecordWorkspace:
         self.store = store
 
     def resolve_account(self, identity):
-        return self.store.resolve_account(identity)
+        account = self.store.resolve_account(identity)
+        if identity.display_name:
+            with self.store.transaction() as tx:
+                row = tx.require("account", account)
+                if not row["display_name"].strip():
+                    row.update(display_name=identity.display_name, updated_at=now())
+                    tx.put("account", account, row)
+        return account
 
     def account(self, account, changes=None):
         with self.store.transaction() as tx:

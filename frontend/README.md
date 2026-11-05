@@ -7,6 +7,17 @@ credentials stay on the backend.
 
 The frontend uses the same V1 endpoints and invoice service in both environments. Runtime mode chooses the authentication and storage adapters. It never chooses an account from request input.
 
+## UI components
+
+The workspace uses Mantine, configured by `src/theme.ts` and the provider in
+`src/main.tsx`. Reuse Mantine controls and their semantic variants; keep page
+layout in `src/index.css`. `src/ui.tsx` owns the app's field validation and dialog
+composition. Select menus use Mantine throughout, with searchable state/city inputs. The
+client picker uses Mantine Combobox for server search and keyboard navigation.
+The client dialog uses `@mantine/form`; invoice autosave retains its existing
+state model. Official Mantine agent skills are checked into `.agents/skills/`
+at the repository root and are local to this project.
+
 ## Local development
 
 Install frontend dependencies with `npm ci`. Create `backend/.env` from `backend/.env.example`. Select SQLite and development authentication explicitly:

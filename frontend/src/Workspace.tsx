@@ -1,3 +1,4 @@
+import { ActionIcon, Button, Select, Tabs, UnstyledButton } from "@mantine/core";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type {
   Client,
@@ -70,20 +71,20 @@ function Pager({
           : "0 records"}
       </span>
       <div className="actions">
-        <button
+        <ActionIcon variant="default"
           aria-label="Previous page"
           disabled={page === 1}
           onClick={() => change(page - 1)}
         >
           ←
-        </button>
-        <button
+        </ActionIcon>
+        <ActionIcon variant="default"
           aria-label="Next page"
           disabled={page * size >= total}
           onClick={() => change(page + 1)}
         >
           →
-        </button>
+        </ActionIcon>
       </div>
     </div>
   );
@@ -119,15 +120,15 @@ export function InvoiceTable({
           {items.map((i) => (
             <tr key={i.id}>
               <td>
-                <button className="table-link" onClick={() => open(i)}>
+                <UnstyledButton className="table-link" onClick={() => open(i)}>
                   {i.invoice_number_display}
-                </button>
+                </UnstyledButton>
                 <small className="cell-sub">FY {i.financial_year}</small>
               </td>
               <td>
-                <button className="table-link plain" onClick={() => open(i)}>
+                <UnstyledButton className="table-link plain" onClick={() => open(i)}>
                   {i.client_snapshot.name}
-                </button>
+                </UnstyledButton>
               </td>
               <td>{dateText(i.issue_date)}</td>
               <td>{dateText(i.due_date)}</td>
@@ -141,9 +142,9 @@ export function InvoiceTable({
                 </span>
               </td>
               <td>
-                <button className="text-button" onClick={() => pay(i)}>
+                <Button variant="subtle" className="text-button" onClick={() => pay(i)}>
                   {i.payment_status === "paid" ? "Mark unpaid" : "Mark paid"}
-                </button>
+                </Button>
               </td>
             </tr>
           ))}
@@ -247,26 +248,18 @@ export function InvoiceList({
       <section className="activity">
         <div className="section-heading">
           <h2>{home ? "Recent activity" : "Invoice history"}</h2>
-          <button className="primary" onClick={create}>
+          <Button variant="filled" className="primary" onClick={create}>
             + New invoice
-          </button>
+          </Button>
         </div>
-        <div className="tabs" role="tablist" aria-label="Invoice state">
-          {["generated", "drafts"].map((v) => (
-            <button
-              role="tab"
-              aria-selected={tab === v}
-              className={tab === v ? "active" : ""}
-              key={v}
-              onClick={() => {
-                setTab(v);
-                setPage(1);
-              }}
-            >
-              {v === "generated" ? "Generated" : "Drafts"}
-            </button>
-          ))}
-        </div>
+        <Tabs value={tab} onChange={(value) => {
+          if (value === "generated" || value === "drafts") { setTab(value); setPage(1); }
+        }}>
+          <Tabs.List aria-label="Invoice state">
+            <Tabs.Tab value="generated">Generated</Tabs.Tab>
+            <Tabs.Tab value="drafts">Drafts</Tabs.Tab>
+          </Tabs.List>
+          <Tabs.Panel value={tab}>
         {tab === "generated" && (
           <div className="list-controls">
             <Field
@@ -282,25 +275,27 @@ export function InvoiceList({
               change={change(setListScope)}
               label="Invoice list date range"
             />
-            <select
+            <Select
               aria-label="Payment status"
               value={payment}
-              onChange={(e) => change(setPayment)(e.target.value)}
-            >
-              <option value="">All payment states</option>
-              <option value="unpaid">Unpaid</option>
-              <option value="paid">Paid</option>
-            </select>
-            <select
+              onChange={(next) => change(setPayment)(next ?? "")}
+              data={[
+                { value: "", label: "All payment states" },
+                { value: "unpaid", label: "Unpaid" },
+                { value: "paid", label: "Paid" },
+              ]}
+            />
+            <Select
               aria-label="Sort invoices"
               value={sort}
-              onChange={(e) => change(setSort)(e.target.value)}
-            >
-              <option value="-issue_date">Newest first</option>
-              <option value="issue_date">Oldest first</option>
-              <option value="-amount">Highest amount</option>
-              <option value="invoice_number">Invoice number</option>
-            </select>
+              onChange={(next) => change(setSort)(next ?? "")}
+              data={[
+                { value: "-issue_date", label: "Newest first" },
+                { value: "issue_date", label: "Oldest first" },
+                { value: "-amount", label: "Highest amount" },
+                { value: "invoice_number", label: "Invoice number" },
+              ]}
+            />
           </div>
         )}
         <ErrorNotice error={list.error} retry={list.retry} />
@@ -310,7 +305,7 @@ export function InvoiceList({
           tab === "drafts" ? (
             <div className="draft-list">
               {(list.data.items as Draft[]).map((d) => (
-                <button key={d.id} onClick={() => resume(d)}>
+                <UnstyledButton key={d.id} onClick={() => resume(d)}>
                   <div>
                     <strong>
                       {d.resolved_client?.display_name || "Untitled draft"}
@@ -324,7 +319,7 @@ export function InvoiceList({
                     <strong>{money(d.grand_total)}</strong>
                     <span>Resume →</span>
                   </div>
-                </button>
+                </UnstyledButton>
               ))}
             </div>
           ) : (
@@ -348,13 +343,15 @@ export function InvoiceList({
                   ? "Start an invoice and come back to it whenever you need."
                   : "Create an invoice or change your filters to see more activity."}
               </p>
-              <button onClick={create}>Create invoice</button>
+              <Button onClick={create}>Create invoice</Button>
             </Empty>
           )
         )}
         {list.data && (
           <Pager page={page} total={list.data.total} change={setPage} />
         )}
+          </Tabs.Panel>
+        </Tabs>
       </section>
     </>
   );
@@ -387,9 +384,9 @@ export function Clients({
           <h1>Clients</h1>
           <p className="muted">The people and businesses you work with.</p>
         </div>
-        <button className="primary" onClick={newClient}>
+        <Button variant="filled" className="primary" onClick={newClient}>
           + New client
-        </button>
+        </Button>
       </header>
       <ErrorNotice error={stats.error} retry={stats.retry} />
       {stats.data && (
@@ -406,22 +403,15 @@ export function Clients({
           ))}
         </div>
       )}
-      <div className="tabs" role="tablist" aria-label="Client state">
-        {["active", "archived"].map((v) => (
-          <button
-            key={v}
-            role="tab"
-            aria-selected={status === v}
-            className={status === v ? "active" : ""}
-            onClick={() => {
-              setStatus(v);
-              setPage(1);
-            }}
-          >
-            {v === "active" ? "Active" : "Archived"}
-          </button>
-        ))}
-      </div>
+      <Tabs value={status} onChange={(value) => {
+        if (value === "active" || value === "archived") { setStatus(value); setPage(1); }
+      }}>
+        <Tabs.List aria-label="Client state">
+          <Tabs.Tab value="active">Active</Tabs.Tab>
+          <Tabs.Tab value="archived">Archived</Tabs.Tab>
+        </Tabs.List>
+        <Tabs.Panel value={status}>
+
       <div className="list-controls">
         <Field
           label="Search clients"
@@ -432,18 +422,19 @@ export function Clients({
             setPage(1);
           }}
         />
-        <select
+        <Select
           aria-label="Sort clients"
           value={sort}
-          onChange={(e) => {
-            setSort(e.target.value);
+          onChange={(next) => {
+            setSort(next ?? "");
             setPage(1);
           }}
-        >
-          <option value="display_name">Name A–Z</option>
-          <option value="-display_name">Name Z–A</option>
-          <option value="-created_at">Newest first</option>
-        </select>
+          data={[
+            { value: "display_name", label: "Name A–Z" },
+            { value: "-display_name", label: "Name Z–A" },
+            { value: "-created_at", label: "Newest first" },
+          ]}
+        />
       </div>
       <ErrorNotice error={list.error} retry={list.retry} />
       {list.loading ? (
@@ -467,12 +458,12 @@ export function Clients({
               {list.data.items.map((c) => (
                 <tr key={c.id}>
                   <td>
-                    <button
+                    <UnstyledButton
                       className="table-link"
                       onClick={() => openClient(c.id)}
                     >
                       {c.display_name}
-                    </button>
+                    </UnstyledButton>
                     <small className="cell-sub">
                       {c.entity_type === "organization"
                         ? "Organization"
@@ -486,7 +477,7 @@ export function Clients({
                   </td>
                   <td>{dateText(c.metrics?.last_invoice_date)}</td>
                   <td>
-                    <button
+                    <Button variant="subtle"
                       className="text-button"
                       onClick={() =>
                         status === "active"
@@ -495,7 +486,7 @@ export function Clients({
                       }
                     >
                       {status === "active" ? "Create invoice" : "Restore"}
-                    </button>
+                    </Button>
                   </td>
                 </tr>
               ))}
@@ -517,7 +508,7 @@ export function Clients({
                 : "Archived clients keep their complete invoice history."}
             </p>
             {status === "active" && (
-              <button onClick={newClient}>Add a client</button>
+              <Button onClick={newClient}>Add a client</Button>
             )}
           </Empty>
         )
@@ -525,6 +516,8 @@ export function Clients({
       {list.data && (
         <Pager page={page} total={list.data.total} change={setPage} />
       )}
+        </Tabs.Panel>
+      </Tabs>
       {restore && (
         <Confirm
           title="Restore this client?"
@@ -574,9 +567,9 @@ export function ClientDetail({
     c = client.data;
   return (
     <>
-      <button className="text-button" onClick={back}>
+      <Button variant="subtle" className="text-button" onClick={back}>
         ← Clients
-      </button>
+      </Button>
       <ErrorNotice error={client.error} retry={client.retry} />
       {client.loading && <Loading />}
       {c && (
@@ -587,15 +580,15 @@ export function ClientDetail({
               <span className={`status ${c.status}`}>{c.status}</span>
             </div>
             <div className="actions">
-              <button onClick={() => edit(c)}>Edit client</button>
+              <Button onClick={() => edit(c)}>Edit client</Button>
               {c.status === "active" ? (
-                <button className="primary" onClick={() => create(c.id)}>
+                <Button variant="filled" className="primary" onClick={() => create(c.id)}>
                   + Create invoice
-                </button>
+                </Button>
               ) : (
-                <button onClick={() => setAction("restore")}>
+                <Button onClick={() => setAction("restore")}>
                   Restore client
-                </button>
+                </Button>
               )}
             </div>
           </header>
@@ -650,18 +643,19 @@ export function ClientDetail({
                 }}
                 label="Client invoice date range"
               />
-              <select
+              <Select
                 aria-label="Client payment status"
                 value={payment}
-                onChange={(e) => {
-                  setPayment(e.target.value);
+                onChange={(next) => {
+                  setPayment(next ?? "");
                   setPage(1);
                 }}
-              >
-                <option value="">All payment states</option>
-                <option value="paid">Paid</option>
-                <option value="unpaid">Unpaid</option>
-              </select>
+                data={[
+                  { value: "", label: "All payment states" },
+                  { value: "paid", label: "Paid" },
+                  { value: "unpaid", label: "Unpaid" },
+                ]}
+              />
             </div>
           </div>
           <ErrorNotice error={invoices.error} retry={invoices.retry} />
@@ -676,20 +670,20 @@ export function ClientDetail({
             <Pager page={page} total={invoices.data.total} change={setPage} />
           )}
           <div className="client-management">
-            <button
+            <Button
               onClick={() =>
                 setAction(c.status === "active" ? "archive" : "restore")
               }
             >
               {c.status === "active" ? "Archive client" : "Restore client"}
-            </button>
+            </Button>
             {!c.metrics?.invoice_count && (
-              <button
+              <Button color="red" variant="outline"
                 className="destructive"
                 onClick={() => setAction("delete")}
               >
                 Delete unused client
-              </button>
+              </Button>
             )}
           </div>
           {action && (
@@ -902,25 +896,25 @@ export function Preview({
     >
       <div className="preview-toolbar">
         <div className="actions">
-          <button
+          <Button variant="filled"
             disabled={busy}
             className="primary"
             onClick={() => void run(() => exportPdf(invoice, "download"))}
           >
             Download PDF
-          </button>
-          <button
+          </Button>
+          <Button
             disabled={busy}
             onClick={() => void run(() => exportPdf(invoice, "share"))}
           >
             Share
-          </button>
-          <button
+          </Button>
+          <Button
             disabled={busy}
             onClick={() => void run(() => exportPdf(invoice, "print"))}
           >
             Print
-          </button>
+          </Button>
         </div>
         <span className={`status ${invoice.payment_status}`}>
           {invoice.payment_status === "paid" ? "Paid" : "Unpaid"}
@@ -931,15 +925,15 @@ export function Preview({
         <InvoiceDocument invoice={invoice} />
       </div>
       <footer>
-        <button
+        <Button
           disabled={busy}
           onClick={() => void run(() => copy(invoice, key.current))}
         >
           Create new from this
-        </button>
-        <button disabled={busy} onClick={() => pay(invoice)}>
+        </Button>
+        <Button disabled={busy} onClick={() => pay(invoice)}>
           {invoice.payment_status === "paid" ? "Mark unpaid" : "Mark paid"}
-        </button>
+        </Button>
       </footer>
     </Modal>
   );

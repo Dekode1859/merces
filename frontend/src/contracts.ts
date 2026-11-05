@@ -24,6 +24,7 @@ export type FieldError = { "path": string; "code": string; "message": string }
 export type FinalizeRequest = { "expected_revision": number }
 export type FinalizeResponse = { "invoice_id": string; "invoice": Invoice }
 export type GST = { "registered"?: boolean; "gstin"?: string | null; "default_tax_rate"?: string | null; "reverse_charge_applicable_by_default"?: boolean }
+export type IndianState = { "name": string; "cities": Array<string> }
 export type Invoice = { "subtotal": string; "taxable_total": string; "tax_total": string; "grand_total": string; "tax_components": TaxComponents; "id": string; "account_id": string; "issuer_profile_id": string; "client_id": string; "invoice_number": number; "invoice_number_display": string; "financial_year": string; "issue_date": string; "due_date": string | null; "notes": string | null; "issuer_snapshot": IssuerSnapshot; "client_snapshot": ClientSnapshot; "line_items": Array<Line>; "tax": InvoiceTax; "template_id": "standard-v1"; "template_version"?: 1; "payment_status"?: "paid" | "unpaid"; "paid_date"?: string | null; "finalized_at": string; "created_by_user_id": string }
 export type InvoicePage = { "items": Array<Invoice>; "page": number; "page_size": number; "total": number }
 export type InvoiceTax = { "enabled"?: boolean; "rate"?: string | null; "reverse_charge"?: boolean; "place_of_supply"?: string | null }

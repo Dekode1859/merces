@@ -1,3 +1,4 @@
+import { Alert, Button } from "@mantine/core";
 import { useState } from "react";
 import { Field } from "./ui";
 import { OIDC_MODE, startLogin } from "./session";
@@ -31,14 +32,14 @@ function HostedAuth({ mode, navigate }: {
       <section className="auth-card">
         <h1>{mode === "signup" ? "Make room for your work." : "Welcome back."}</h1>
         <p>Sign in securely to access your invoice workspace.</p>
-        {message && <p className="notice error" role="alert">{message}</p>}
-        <button className="primary" disabled={busy} onClick={() => { setBusy(true); startLogin(); }}>
+        {message && <Alert color="red" className="notice" role="alert">{message}</Alert>}
+        <Button variant="filled" className="primary" disabled={busy} onClick={() => { setBusy(true); startLogin(); }}>
           {busy ? "Opening sign-in…" : mode === "signup" ? "Continue to create account" : "Continue to sign in"}
-        </button>
+        </Button>
         <p className="muted">You can create an account or recover your password on the sign-in page.</p>
-        <button className="text-button" onClick={() => navigate(mode === "signup" ? "/login" : "/signup")}>
+        <Button variant="subtle" className="text-button" onClick={() => navigate(mode === "signup" ? "/login" : "/signup")}>
           {mode === "signup" ? "Already have an account? Log in" : "Create an account"}
-        </button>
+        </Button>
       </section>
     </div>
   );
@@ -149,10 +150,10 @@ function DevelopmentAuth({ mode, navigate, complete }: {
             </>
           )}
           {errors.form && <p role="alert">{errors.form}</p>}
-          <button className="primary" type="submit">
+          <Button variant="filled" className="primary" type="submit">
             {mode === "otp" ? "Continue to workspace" : "Continue"}{" "}
             <span aria-hidden="true">→</span>
-          </button>
+          </Button>
         </form>
         {mode !== "otp" && (
           <p className="auth-switch">
@@ -178,12 +179,12 @@ export function Landing() {
           merces
         </a>
         <div className="actions">
-          <a className="button" href="#/login">
+          <Button component="a" href="#/login">
             Log in
-          </a>
-          <a className="button primary" href="#/signup">
+          </Button>
+          <Button component="a" variant="filled" href="#/signup">
             Sign up <span aria-hidden="true">↗</span>
-          </a>
+          </Button>
         </div>
       </nav>
       <main className="hero">
@@ -200,9 +201,9 @@ export function Landing() {
             Turn your billable work into a clear, consistent invoice. Keep your
             clients, invoices, and payments together.
           </p>
-          <a className="button primary" href="#/signup">
+          <Button component="a" variant="filled" href="#/signup">
             Create your first invoice <span aria-hidden="true">→</span>
-          </a>
+          </Button>
           <div className="hero-details">
             <span>Reusable client details</span>
             <span>PDFs ready to send</span>
