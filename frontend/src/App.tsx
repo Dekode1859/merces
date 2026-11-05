@@ -1,4 +1,4 @@
-import { ActionIcon, Menu, useMantineColorScheme } from "@mantine/core";
+import { ActionIcon, Menu, Tooltip, useComputedColorScheme, useMantineColorScheme } from "@mantine/core";
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { privateCache } from "./private-cache";
@@ -15,7 +15,7 @@ import {
   Payment,
   Preview,
 } from "./Workspace";
-import { ErrorNotice, NavigationIcon } from "./ui";
+import { ErrorNotice, LoadingScreen, NavigationIcon } from "./ui";
 import { WorkspacePreferences } from "./preferences";
 
 function path() {
@@ -23,6 +23,7 @@ function path() {
 }
 function App() {
   const { setColorScheme } = useMantineColorScheme();
+  const colorScheme = useComputedColorScheme("light");
   const [route, setRoute] = useState(path),
     [signedIn, setSignedIn] = useState(
       () => !OIDC_MODE && sessionStorage.getItem("merces-session") === "active",
@@ -30,6 +31,8 @@ function App() {
     [authReady, setAuthReady] = useState(!OIDC_MODE),
     [authAttempt, setAuthAttempt] = useState(0),
     [authBusy, setAuthBusy] = useState(false),
+    [themeBusy, setThemeBusy] = useState(false),
+    [themeReady, setThemeReady] = useState(false),
     [authError, setAuthError] = useState<unknown>(),
     [logoutFailed, setLogoutFailed] = useState(false),
     [name, setName] = useState(""),
@@ -58,6 +61,22 @@ function App() {
   function navigate(next: string) {
     location.hash = next;
   }
+  async function toggleTheme() {
+    const previous = colorScheme;
+    const theme = previous === "dark" ? "light" : "dark";
+    const account = activeAccount.current;
+    setThemeBusy(true);
+    setColorScheme(theme);
+    try {
+      const settings = await api.saveSettings({ ui_preferences: { theme } });
+      if (activeAccount.current === account) setPreferences(settings);
+    } catch (e) {
+      if (activeAccount.current === account) {
+        setColorScheme(previous);
+        setError(e);
+      }
+    } finally { setThemeBusy(false); }
+  }
   function endSession() {
     history.replaceState(null, "", "#/");
     activeRoute.current = "/";
@@ -73,6 +92,7 @@ function App() {
     setName("");
     setEmail("");
     setPreferences({ locale: "en-IN", date_format: "DD/MM/YYYY", timezone: "Asia/Kolkata" });
+    setThemeReady(false);
     setDraft(null);
     setPreview(null);
     setPayment(null);
@@ -159,7 +179,10 @@ function App() {
       setEmail(a.email ?? "");
       setAccountId(a.id);
       const settings = await api.settings();
-      if (active) setPreferences(settings);
+      if (active) {
+        setPreferences(settings);
+        setThemeReady(true);
+      }
     }).catch((e) => { if (active) setError(e); });
     return () => { active = false; };
   }, [signedIn, epoch]);
@@ -204,7 +227,7 @@ function App() {
     navigate(`/draft/${d.id}`);
   }
   const refresh = () => setEpoch((e) => e + 1);
-  if (!authReady) return <p className="loading" role="status">Checking your sign-in…</p>;
+  if (!authReady) return <LoadingScreen silent />;
   if (!signedIn) {
     if (route === "/login" || route === "/signup" || route === "/otp")
       return (
@@ -225,12 +248,9 @@ function App() {
       );
     return <Landing />;
   }
-  if (!accountId) return (
-    <>
-      <p className="loading" role="status">Loading workspace…</p>
-      <ErrorNotice error={error} retry={refresh} />
-    </>
-  );
+  if (!accountId) return error
+    ? <main className="loading-screen"><ErrorNotice error={error} retry={refresh} /></main>
+    : <LoadingScreen />;
   const section = ["/", "/login", "/signup", "/otp"].includes(route)
       ? "home"
       : route.split("/")[1],
@@ -314,9 +334,21 @@ function App() {
                     ? "Workspace overview"
                     : section[0]?.toUpperCase() + section.slice(1)}
             </span>
-            <span className="mobile-account" title={[name, email].filter(Boolean).join(" · ")}>
-              {name || email || "Your account"}
-            </span>
+            <div className="workspace-tools">
+              <span className="mobile-account" title={[name, email].filter(Boolean).join(" · ")}>
+                {name || email || "Your account"}
+              </span>
+              <Tooltip label={`Switch to ${colorScheme === "dark" ? "light" : "dark"} mode`}>
+                <ActionIcon variant="subtle" color="var(--green)"
+                  aria-label={`Switch to ${colorScheme === "dark" ? "light" : "dark"} mode`}
+                  disabled={themeBusy || !themeReady} onClick={() => void toggleTheme()}>
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    {colorScheme === "dark" ? <><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5" /></>
+                      : <path d="M20.5 13.1A8.5 8.5 0 0 1 10.9 3.5a8.5 8.5 0 1 0 9.6 9.6Z" />}
+                  </svg>
+                </ActionIcon>
+              </Tooltip>
+            </div>
           </div>
           <div className="page-content">
             <ErrorNotice error={error} retry={() => location.reload()} />

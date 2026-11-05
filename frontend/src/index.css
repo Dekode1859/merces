@@ -424,6 +424,14 @@ hr {
 .connection-label {
   font-size: 11px;
 }
+.workspace-tools {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  margin-left: auto;
+}
+.workspace-tools > button { flex-shrink: 0; }
 .page-content {
   padding: 40px;
   max-width: 1680px;
@@ -645,6 +653,23 @@ th.numeric {
 .loading {
   padding: 24px 0;
   color: var(--muted);
+}
+.loading-screen {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--page);
+  color: var(--muted);
+}
+.loading-screen-status {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  line-height: 1.5;
+}
+@media (prefers-reduced-motion: reduce) {
+  .loading-screen-spinner::after { animation: none; }
 }
 .modal {
   border: 1px solid var(--line);
@@ -1355,7 +1380,7 @@ th.numeric {
   .mobile-account {
     display: block;
     min-width: 0;
-    max-width: 50%;
+    max-width: 140px;
     margin-left: auto;
     overflow: hidden;
     text-overflow: ellipsis;
