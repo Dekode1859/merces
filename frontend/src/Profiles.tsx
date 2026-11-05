@@ -1,6 +1,6 @@
 import { useForm } from "@mantine/form";
 import { Button, Checkbox, FileInput, Select } from "@mantine/core";
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import type {
   Client,
   ClientInput,
@@ -13,6 +13,7 @@ import { api, ApiError, asset, assetUrl, removeAsset } from "./api";
 import { ErrorNotice, Field, Modal } from "./ui";
 import { billingProfileErrors, validateTaxProfile } from "./profile-validation";
 import { IndiaLocationFields } from "./IndiaLocationFields";
+import { WorkspacePreferences } from "./preferences";
 
 const emptyParty: ClientInput = {
   display_name: "",
@@ -594,10 +595,16 @@ export function Profile({ changed, continueInvoice }: { changed: () => void; con
   );
 }
 export function Settings({ changed }: { changed: () => void }) {
+  const savedTheme = useContext(WorkspacePreferences).ui_preferences?.theme ?? "system";
+  const [previousTheme, setPreviousTheme] = useState(savedTheme);
   const [value, setValue] = useState<SettingsPatch | null>(null),
     [error, setError] = useState<unknown>(),
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState("");
+  if (previousTheme !== savedTheme) {
+    setPreviousTheme(savedTheme);
+    setValue((current) => current ? { ...current, ui_preferences: { ...current.ui_preferences, theme: savedTheme } } : current);
+  }
   async function load() {
     try {
       const p = await api.settings();

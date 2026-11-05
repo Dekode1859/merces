@@ -1,7 +1,18 @@
-import { Alert, Button, Modal as MantineModal, Select, TextInput } from "@mantine/core";
+import { Alert, Button, Loader, Modal as MantineModal, Select, TextInput } from "@mantine/core";
 import { useId, useState } from "react";
 import type { ReactNode, InputHTMLAttributes } from "react";
 import { ApiError } from "./api";
+export function LoadingScreen({ silent = false }: { silent?: boolean }) {
+  return (
+    <main className="loading-screen" aria-busy="true">
+      <div className="loading-screen-status" role="status" aria-label="Loading">
+        <Loader className="loading-screen-spinner" type="oval" size={28} color="var(--green)" aria-hidden="true" />
+        {!silent && <span>Loading…</span>}
+      </div>
+    </main>
+  );
+}
+
 export function Field({
   label,
   error,

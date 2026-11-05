@@ -1,6 +1,6 @@
 import { Alert, Button } from "@mantine/core";
-import { useState } from "react";
-import { Field } from "./ui";
+import { useEffect, useState } from "react";
+import { Field, LoadingScreen } from "./ui";
 import { OIDC_MODE, startLogin } from "./session";
 
 import { DEVELOPMENT_MODE, validateAuth, validateOtp } from "./auth-model";
@@ -21,11 +21,15 @@ function HostedAuth({ mode, navigate }: {
   mode: "login" | "signup" | "otp"; navigate: (path: string) => void;
 }) {
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (busy) startLogin();
+  }, [busy]);
   const code = new URLSearchParams(location.hash.split("?")[1] ?? "").get("auth_error");
   const message = code === "EMAIL_NOT_VERIFIED"
     ? "Verify your email with the sign-in provider, then try again."
     : code === "SIGN_IN_CANCELLED" ? "Sign-in was not completed. You can try again."
     : code ? "Sign-in could not be completed. Please try again." : null;
+  if (busy) return <LoadingScreen />;
   return (
     <div className="auth-page">
       <a className="brand" href="#/"><span className="brand-mark" aria-hidden="true">m.</span> merces</a>
@@ -33,8 +37,8 @@ function HostedAuth({ mode, navigate }: {
         <h1>{mode === "signup" ? "Make room for your work." : "Welcome back."}</h1>
         <p>Sign in securely to access your invoice workspace.</p>
         {message && <Alert color="red" className="notice" role="alert">{message}</Alert>}
-        <Button variant="filled" className="primary" disabled={busy} onClick={() => { setBusy(true); startLogin(); }}>
-          {busy ? "Opening sign-in…" : mode === "signup" ? "Continue to create account" : "Continue to sign in"}
+        <Button variant="filled" className="primary" onClick={() => setBusy(true)}>
+          {mode === "signup" ? "Continue to create account" : "Continue to sign in"}
         </Button>
         <p className="muted">You can create an account or recover your password on the sign-in page.</p>
         <Button variant="subtle" className="text-button" onClick={() => navigate(mode === "signup" ? "/login" : "/signup")}>
