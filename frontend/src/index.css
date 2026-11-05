@@ -11,7 +11,7 @@
   --surface: #fff;
   --soft: #edf1e9;
   --radius: 6px;
-  font-size: 14px;
+  font-size: 16px;
 }
 * {
   box-sizing: border-box;
@@ -66,20 +66,10 @@ a {
   font-size: 13px;
   font-weight: 500;
 }
-.field > span:first-child,
-.field > label:not([class]) {
-  display: block;
-  margin-bottom: 8px;
-}
-.field > .mantine-NativeSelect-root { width: 100%; }
 
-button:focus-visible,
 a:focus-visible,
-input:focus-visible,
-select:focus-visible,
-textarea:focus-visible,
 summary:focus-visible {
-  outline: 3px solid #8daa75;
+  outline: 2px solid var(--green);
   outline-offset: 3px;
 }
 h1,
@@ -398,9 +388,6 @@ hr {
   color: var(--muted);
   margin-top: 3px;
 }
-.account-row .icon-button {
-  min-width: 30px;
-}
 .mobile-account {
   display: none;
 }
@@ -504,7 +491,7 @@ hr {
   overflow: hidden;
   clip: rect(0, 0, 0, 0);
 }
-.list-controls > .mantine-NativeSelect-root {
+.list-controls > .mantine-Select-root {
   max-width: 200px;
   min-width: 130px;
 }
@@ -602,10 +589,7 @@ th.numeric {
   color: var(--muted);
   padding: 20px 0;
 }
-.pagination button {
-  min-height: 32px;
-  padding: 4px 10px;
-}
+
 .empty {
   padding: 60px 24px;
   text-align: center;
@@ -894,9 +878,7 @@ th.numeric {
   justify-content: flex-end;
   margin-top: 8px;
 }
-.line-actions button {
-  font-size: 12px;
-}
+
 .editor-form details {
   margin-top: 24px;
   border-top: 1px solid var(--line);
@@ -1078,9 +1060,6 @@ th.numeric {
   }
   .list-controls {
     gap: 8px;
-  }
-  .list-controls > .mantine-NativeSelect-root {
-    font-size: 12px;
   }
   .page-header .actions {
     justify-content: flex-end;
@@ -1314,11 +1293,6 @@ th.numeric {
   .account-row > div {
     display: none;
   }
-  .account-row .icon-button {
-    font-size: 18px;
-    padding: 4px;
-    min-height: 36px;
-  }
   .workspace-top {
     height: 48px;
     padding: 0 20px;
@@ -1342,18 +1316,11 @@ th.numeric {
     margin-bottom: 24px;
     flex-wrap: wrap;
   }
-  .page-header > .mantine-NativeSelect-root {
-    font-size: 12px;
-    min-height: 38px;
-  }
   .page-header .actions {
     justify-content: flex-start;
     gap: 8px;
   }
-  .page-header .actions button {
-    font-size: 12px;
-    padding: 10px 12px;
-  }
+
   .metrics {
     margin-bottom: 32px;
   }
@@ -1387,12 +1354,12 @@ th.numeric {
     max-width: none;
     flex-basis: 100%;
   }
-  .list-controls > .mantine-NativeSelect-root {
+  .list-controls > .mantine-Select-root {
     flex: 1;
     max-width: none;
     min-width: 130px;
   }
-  .list-controls > .mantine-NativeSelect-root:last-child {
+  .list-controls > .mantine-Select-root:last-child {
     flex-basis: 100%;
   }
   .list-controls {
@@ -1438,7 +1405,6 @@ th.numeric {
   }
   .modal footer button {
     flex: 1;
-    font-size: 12px;
   }
   .preview-toolbar {
     padding: 16px;
@@ -1447,11 +1413,7 @@ th.numeric {
   .preview-toolbar .actions {
     gap: 6px;
   }
-  .preview-toolbar button {
-    padding: 10px;
-    font-size: 11px;
-    min-height: 40px;
-  }
+
   .preview-body {
     padding: 12px;
   }

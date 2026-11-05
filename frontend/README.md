@@ -12,7 +12,7 @@ The frontend uses the same V1 endpoints and invoice service in both environments
 The workspace uses Mantine, configured by `src/theme.ts` and the provider in
 `src/main.tsx`. Reuse Mantine controls and their semantic variants; keep page
 layout in `src/index.css`. `src/ui.tsx` owns the app's field validation and dialog
-composition. Native selects preserve browser selection behavior, while the
+composition. Select menus use Mantine throughout, with searchable state/city inputs. The
 client picker uses Mantine Combobox for server search and keyboard navigation.
 The client dialog uses `@mantine/form`; invoice autosave retains its existing
 state model. Official Mantine agent skills are checked into `.agents/skills/`

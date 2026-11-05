@@ -1,3 +1,4 @@
+import { chooseOption } from "./select";
 import { test, expect, type Page } from "@playwright/test";
 import { calculate } from "../src/invoice-model";
 import { validateAuth } from "../src/auth-model";
@@ -35,8 +36,8 @@ async function createClient(page: Page, name: string) {
   await form.getByLabel("Display name").fill(name);
   await form.getByLabel("Email", { exact: true }).fill("accounts@example.com");
   await form.getByLabel("Address line 1").fill("8 Example Road");
-  await form.getByLabel("State / Union territory", { exact: true }).selectOption("Maharashtra");
-  await form.getByLabel("City", { exact: true }).selectOption({ label: "Mumbai" });
+  await chooseOption(form.getByRole("combobox", { name: "State / Union territory", exact: true }), "Maharashtra");
+  await chooseOption(form.getByRole("combobox", { name: "City", exact: true }), "Mumbai");
   await form.getByRole("button", { name: "Save client", exact: true }).click();
   await expect(form).not.toBeVisible();
   await page.getByLabel("Search clients", { exact: true }).fill(name);
@@ -111,8 +112,8 @@ test("guest routing, blank auth, profile, client, invoice, PDF and payment over 
   await page.getByLabel("Your name").fill("Alex");
   await page.getByLabel("Display name").fill("Independent Studio");
   await page.getByLabel("Address line 1").fill("12 Studio Road");
-  await page.getByLabel("State / Union territory", { exact: true }).selectOption("Maharashtra");
-  await page.getByLabel("City", { exact: true }).selectOption({ label: "Mumbai" });
+  await chooseOption(page.getByRole("combobox", { name: "State / Union territory", exact: true }), "Maharashtra");
+  await chooseOption(page.getByRole("combobox", { name: "City", exact: true }), "Mumbai");
   await page
     .getByRole("button", { name: "Save billing profile", exact: true })
     .click();
@@ -132,7 +133,7 @@ test("guest routing, blank auth, profile, client, invoice, PDF and payment over 
   await page
     .getByLabel("Description", { exact: true })
     .fill("Design consultation");
-  await page.getByLabel("Billing mode 1").selectOption("hours");
+  await chooseOption(page.getByRole("combobox", { name: "Billing mode 1", exact: true }), "Hours");
   await page.getByLabel("Hours", { exact: true }).fill("1.25");
   await page.getByLabel("Rate", { exact: true }).fill("123.4567");
   await expect(page.getByRole("status")).toHaveText("Saved");
@@ -174,10 +175,10 @@ test("guest routing, blank auth, profile, client, invoice, PDF and payment over 
   await expect(page).toHaveURL(/\/invoices$/);
   await page.getByRole("link", { name: "Home", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Hello, Alex." })).toBeVisible();
-  await page.getByLabel("KPI date range").selectOption("last-month");
-  await expect(page.getByLabel("Invoice list date range")).toHaveValue("month");
-  await page.getByLabel("Invoice list date range").selectOption("all");
-  await expect(page.getByLabel("KPI date range")).toHaveValue("last-month");
+  await chooseOption(page.getByRole("combobox", { name: "KPI date range", exact: true }), "Last month");
+  await expect(page.getByRole("combobox", { name: "Invoice list date range", exact: true })).toHaveValue("This month");
+  await chooseOption(page.getByRole("combobox", { name: "Invoice list date range", exact: true }), "All dates");
+  await expect(page.getByRole("combobox", { name: "KPI date range", exact: true })).toHaveValue("Last month");
   await page.reload();
   await expect(page).toHaveURL(/\/home$/);
   await expect(
@@ -485,9 +486,8 @@ test("branding upload, display, removal and settings persist through public scre
   await expect(page.getByText("Image removed.")).toBeVisible();
   await expect(page.getByAltText("logo", { exact: true })).toHaveCount(0);
   await page.getByRole("link", { name: "Settings", exact: true }).click();
-  await page
-    .getByRole("combobox", { name: "Date format", exact: true })
-    .selectOption("YYYY-MM-DD");
+  await chooseOption(page
+    .getByRole("combobox", { name: "Date format", exact: true }), "YYYY-MM-DD");
   await page
     .getByRole("button", { name: "Save settings", exact: true })
     .click();
@@ -538,8 +538,8 @@ test("creating a client inside the editor selects it and master updates require 
   await form.getByLabel("Display name").fill(name);
   await form.getByLabel("Email", { exact: true }).fill("stored@example.com");
   await form.getByLabel("Address line 1").fill("5 Saved Road");
-  await form.getByLabel("State / Union territory", { exact: true }).selectOption("Maharashtra");
-  await form.getByLabel("City", { exact: true }).selectOption({ label: "Mumbai" });
+  await chooseOption(form.getByRole("combobox", { name: "State / Union territory", exact: true }), "Maharashtra");
+  await chooseOption(form.getByRole("combobox", { name: "City", exact: true }), "Mumbai");
   await form.getByRole("button", { name: "Save client", exact: true }).click();
   await expect(form).toHaveCount(0);
   await expect(

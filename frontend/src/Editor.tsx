@@ -1,4 +1,4 @@
-import { Button, Checkbox, NativeSelect, Textarea } from "@mantine/core";
+import { Button, Checkbox, Select, Textarea } from "@mantine/core";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type {
   Client,
@@ -454,22 +454,21 @@ export function Editor({
                       error={fieldError(`line_items.${i}.description`)}
                     />
                     <div className="line-numbers">
-                      <label className="field">
-                        <span>Bill by</span>
-                        <NativeSelect
-                          aria-label={`Billing mode ${i + 1}`}
-                          value={l.billing_mode ?? "quantity"}
-                          onChange={(e) =>
-                            line(i, {
-                              billing_mode: e.target
-                                .value as LineInput["billing_mode"],
-                            })
-                          }
-                        >
-                          <option value="quantity">Quantity</option>
-                          <option value="hours">Hours</option>
-                        </NativeSelect>
-                      </label>
+                      <Select
+                        className="field"
+                        label="Bill by"
+                        aria-label={`Billing mode ${i + 1}`}
+                        value={l.billing_mode ?? "quantity"}
+                        onChange={(next) =>
+                          line(i, {
+                            billing_mode: (next ?? "") as LineInput["billing_mode"],
+                          })
+                        }
+                        data={[
+                          { value: "quantity", label: "Quantity" },
+                          { value: "hours", label: "Hours" },
+                        ]}
+                      />
                       <Field
                         label={
                           l.billing_mode === "hours" ? "Hours" : "Quantity"

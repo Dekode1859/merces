@@ -1,3 +1,4 @@
+import { chooseOption } from "./select";
 import { test, expect, type Page } from "@playwright/test";
 
 // Run against `python -m workflows.oidc_browser`, never a hosted provider.
@@ -73,8 +74,8 @@ test("personalized OIDC workspace supports the client and invoice lifecycle", as
   await page.getByLabel("Your name").fill(name);
   await page.getByLabel("Display name", { exact: true }).fill("Alice Studio");
   await page.getByLabel("Address line 1").fill("12 Studio Road");
-  await page.getByLabel("State / Union territory", { exact: true }).selectOption("Maharashtra");
-  await page.getByLabel("City", { exact: true }).selectOption({ label: "Mumbai" });
+  await chooseOption(page.getByRole("combobox", { name: "State / Union territory", exact: true }), "Maharashtra");
+  await chooseOption(page.getByRole("combobox", { name: "City", exact: true }), "Mumbai");
   await page.getByRole("button", { name: "Save billing profile", exact: true }).click();
   await expect(page.getByText("Billing and tax profiles saved.")).toBeVisible();
   await expect(page.locator(".account-row strong")).toHaveText(name);
@@ -95,8 +96,8 @@ test("personalized OIDC workspace supports the client and invoice lifecycle", as
   let dialog = page.getByRole("dialog");
   await dialog.getByLabel("Display name", { exact: true }).fill(title);
   await dialog.getByLabel("Address line 1").fill("8 Client Road");
-  await dialog.getByLabel("State / Union territory", { exact: true }).selectOption("Maharashtra");
-  await dialog.getByLabel("City", { exact: true }).selectOption({ label: "Mumbai" });
+  await chooseOption(dialog.getByRole("combobox", { name: "State / Union territory", exact: true }), "Maharashtra");
+  await chooseOption(dialog.getByRole("combobox", { name: "City", exact: true }), "Mumbai");
   await dialog.getByRole("button", { name: "Save client", exact: true }).click();
   await expect(dialog).not.toBeVisible();
   await page.getByRole("button", { name: title, exact: true }).click();

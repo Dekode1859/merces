@@ -1,5 +1,5 @@
 import { useForm } from "@mantine/form";
-import { Button, Checkbox, FileInput, NativeSelect } from "@mantine/core";
+import { Button, Checkbox, FileInput, Select } from "@mantine/core";
 import { useEffect, useState } from "react";
 import type {
   Client,
@@ -66,21 +66,21 @@ export function PartyFields({
             change({ ...value, legal_name: e.target.value || null })
           }
         />
-        <label className="field">
-          <span>Entity type</span>
-          <NativeSelect
-            value={value.entity_type ?? "individual"}
-            onChange={(e) =>
-              change({
-                ...value,
-                entity_type: e.target.value as "individual" | "organization",
-              })
-            }
-          >
-            <option value="individual">Individual</option>
-            <option value="organization">Organization</option>
-          </NativeSelect>
-        </label>
+        <Select
+          className="field"
+          label="Entity type"
+          value={value.entity_type ?? "individual"}
+          onChange={(next) =>
+            change({
+              ...value,
+              entity_type: (next ?? "") as "individual" | "organization",
+            })
+          }
+          data={[
+            { value: "individual", label: "Individual" },
+            { value: "organization", label: "Organization" },
+          ]}
+        />
         <Field
           label="Email"
           type="email"
@@ -679,29 +679,27 @@ export function Settings({ changed }: { changed: () => void }) {
                   setValue({ ...value, timezone: e.target.value })
                 }
               />
-              <label className="field">
-                <span>Date format</span>
-                <NativeSelect
-                  value={value.date_format}
-                  onChange={(e) =>
-                    setValue({
-                      ...value,
-                      date_format: e.target
-                        .value as SettingsPatch["date_format"],
-                    })
-                  }
-                >
-                  {["DD/MM/YYYY", "MM/DD/YYYY", "YYYY-MM-DD"].map((f) => (
-                    <option key={f}>{f}</option>
-                  ))}
-                </NativeSelect>
-              </label>
-              <label className="field">
-                <span>Invoice template</span>
-                <NativeSelect value="standard-v1" onChange={() => {}}>
-                  <option value="standard-v1">Standard</option>
-                </NativeSelect>
-              </label>
+              <Select
+                className="field"
+                label="Date format"
+                value={value.date_format}
+                onChange={(next) =>
+                  setValue({
+                    ...value,
+                    date_format: (next ?? "") as SettingsPatch["date_format"],
+                  })
+                }
+                data={["DD/MM/YYYY", "MM/DD/YYYY", "YYYY-MM-DD"]}
+              />
+              <Select
+                className="field"
+                label="Invoice template"
+                value="standard-v1"
+                onChange={() => {}}
+                data={[
+                  { value: "standard-v1", label: "Standard" },
+                ]}
+              />
             </div>
           </section>
 

@@ -1,4 +1,4 @@
-import { Button, NativeSelect, Tabs, UnstyledButton } from "@mantine/core";
+import { ActionIcon, Button, Select, Tabs, UnstyledButton } from "@mantine/core";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type {
   Client,
@@ -71,20 +71,20 @@ function Pager({
           : "0 records"}
       </span>
       <div className="actions">
-        <Button
+        <ActionIcon variant="default"
           aria-label="Previous page"
           disabled={page === 1}
           onClick={() => change(page - 1)}
         >
           ←
-        </Button>
-        <Button
+        </ActionIcon>
+        <ActionIcon variant="default"
           aria-label="Next page"
           disabled={page * size >= total}
           onClick={() => change(page + 1)}
         >
           →
-        </Button>
+        </ActionIcon>
       </div>
     </div>
   );
@@ -275,25 +275,27 @@ export function InvoiceList({
               change={change(setListScope)}
               label="Invoice list date range"
             />
-            <NativeSelect
+            <Select
               aria-label="Payment status"
               value={payment}
-              onChange={(e) => change(setPayment)(e.target.value)}
-            >
-              <option value="">All payment states</option>
-              <option value="unpaid">Unpaid</option>
-              <option value="paid">Paid</option>
-            </NativeSelect>
-            <NativeSelect
+              onChange={(next) => change(setPayment)(next ?? "")}
+              data={[
+                { value: "", label: "All payment states" },
+                { value: "unpaid", label: "Unpaid" },
+                { value: "paid", label: "Paid" },
+              ]}
+            />
+            <Select
               aria-label="Sort invoices"
               value={sort}
-              onChange={(e) => change(setSort)(e.target.value)}
-            >
-              <option value="-issue_date">Newest first</option>
-              <option value="issue_date">Oldest first</option>
-              <option value="-amount">Highest amount</option>
-              <option value="invoice_number">Invoice number</option>
-            </NativeSelect>
+              onChange={(next) => change(setSort)(next ?? "")}
+              data={[
+                { value: "-issue_date", label: "Newest first" },
+                { value: "issue_date", label: "Oldest first" },
+                { value: "-amount", label: "Highest amount" },
+                { value: "invoice_number", label: "Invoice number" },
+              ]}
+            />
           </div>
         )}
         <ErrorNotice error={list.error} retry={list.retry} />
@@ -420,18 +422,19 @@ export function Clients({
             setPage(1);
           }}
         />
-        <NativeSelect
+        <Select
           aria-label="Sort clients"
           value={sort}
-          onChange={(e) => {
-            setSort(e.target.value);
+          onChange={(next) => {
+            setSort(next ?? "");
             setPage(1);
           }}
-        >
-          <option value="display_name">Name A–Z</option>
-          <option value="-display_name">Name Z–A</option>
-          <option value="-created_at">Newest first</option>
-        </NativeSelect>
+          data={[
+            { value: "display_name", label: "Name A–Z" },
+            { value: "-display_name", label: "Name Z–A" },
+            { value: "-created_at", label: "Newest first" },
+          ]}
+        />
       </div>
       <ErrorNotice error={list.error} retry={list.retry} />
       {list.loading ? (
@@ -640,18 +643,19 @@ export function ClientDetail({
                 }}
                 label="Client invoice date range"
               />
-              <NativeSelect
+              <Select
                 aria-label="Client payment status"
                 value={payment}
-                onChange={(e) => {
-                  setPayment(e.target.value);
+                onChange={(next) => {
+                  setPayment(next ?? "");
                   setPage(1);
                 }}
-              >
-                <option value="">All payment states</option>
-                <option value="paid">Paid</option>
-                <option value="unpaid">Unpaid</option>
-              </NativeSelect>
+                data={[
+                  { value: "", label: "All payment states" },
+                  { value: "paid", label: "Paid" },
+                  { value: "unpaid", label: "Unpaid" },
+                ]}
+              />
             </div>
           </div>
           <ErrorNotice error={invoices.error} retry={invoices.retry} />

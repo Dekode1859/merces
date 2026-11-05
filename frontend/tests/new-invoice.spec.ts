@@ -1,3 +1,4 @@
+import { chooseOption } from "./select";
 import { test, expect, type Page } from "@playwright/test";
 
 async function enter(page: Page) {
@@ -65,8 +66,8 @@ test("explicit save persists immediately and client details populate in an open 
   await page.goto(`/#/draft/new?client=${client.id}`);
   const details = page.locator("details").filter({ has: page.getByText("Client information", { exact: true }) });
   await expect(details).toHaveAttribute("open", "");
-  for (const [label, value] of [["Display name", client.display_name], ["Email", "billing@example.com"], ["City", JSON.stringify(["Maharashtra", "Mumbai"])], ["PAN", "ABCDE1234F"]])
-    await expect(page.getByLabel(label, { exact: true })).toHaveValue(value);
+  for (const [label, value] of [["Display name", client.display_name], ["Email", "billing@example.com"], ["City", "Mumbai"], ["PAN", "ABCDE1234F"]])
+    await expect(label === "City" ? page.getByRole("combobox", { name: label, exact: true }) : page.getByLabel(label, { exact: true })).toHaveValue(value);
   await page.getByLabel("Email", { exact: true }).fill("invoice@example.com");
   await page.getByLabel("PAN", { exact: true }).fill("");
   await page.getByRole("button", { name: "Save draft", exact: true }).click();
@@ -118,14 +119,14 @@ test("shared client form keeps location pairs consistent in creation, editing an
   expect(new Set(ids).size).toBe(ids.length);
   const name = `Shared client ${Date.now()}`;
   await form.getByLabel("Display name", { exact: true }).fill(name);
-  await form.getByLabel("State / Union territory", { exact: true }).selectOption("Maharashtra");
-  await form.getByLabel("City", { exact: true }).selectOption({ label: "Mumbai" });
+  await chooseOption(form.getByRole("combobox", { name: "State / Union territory", exact: true }), "Maharashtra");
+  await chooseOption(form.getByRole("combobox", { name: "City", exact: true }), "Mumbai");
   await form.getByRole("button", { name: "Save client", exact: true }).click();
   await expect(form).toHaveCount(0);
   await expect(page.getByLabel("Display name", { exact: true })).toHaveValue(name);
-  await page.getByLabel("State / Union territory", { exact: true }).selectOption("Karnataka");
-  await expect(page.getByLabel("City", { exact: true })).toHaveValue("");
-  await page.getByLabel("City", { exact: true }).selectOption({ label: "Bengaluru" });
+  await chooseOption(page.getByRole("combobox", { name: "State / Union territory", exact: true }), "Karnataka");
+  await expect(page.getByRole("combobox", { name: "City", exact: true })).toHaveValue("");
+  await chooseOption(page.getByRole("combobox", { name: "City", exact: true }), "Bengaluru");
   await page.getByRole("button", { name: "Save draft", exact: true }).click();
   await expect(page.getByRole("status")).toHaveText("Saved");
   const draft = await (await request.get(`/api/v1/drafts/${page.url().split("/").at(-1)}`)).json();
@@ -135,8 +136,8 @@ test("shared client form keeps location pairs consistent in creation, editing an
   await page.getByRole("button", { name, exact: true }).click();
   await page.getByRole("button", { name: "Edit client", exact: true }).click();
   const edit = page.getByRole("dialog", { name: "Edit client", exact: true });
-  await expect(edit.getByLabel("City", { exact: true })).toHaveValue(JSON.stringify(["Maharashtra", "Mumbai"]));
-  await edit.getByLabel("City", { exact: true }).selectOption({ label: "Pune" });
+  await expect(edit.getByRole("combobox", { name: "City", exact: true })).toHaveValue("Mumbai");
+  await chooseOption(edit.getByRole("combobox", { name: "City", exact: true }), "Pune");
   await edit.getByRole("button", { name: "Save client", exact: true }).click();
   await expect(edit).toHaveCount(0);
   expect((await (await request.get(`/api/v1/clients/${draft.client_id}`)).json()).billing_address.city).toBe("Pune");

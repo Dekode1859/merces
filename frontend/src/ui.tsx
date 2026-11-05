@@ -1,4 +1,4 @@
-import { Alert, Button, Modal as MantineModal, NativeSelect, TextInput } from "@mantine/core";
+import { Alert, Button, Modal as MantineModal, Select, TextInput } from "@mantine/core";
 import { useId, useState } from "react";
 import type { ReactNode, InputHTMLAttributes } from "react";
 import { ApiError } from "./api";
@@ -184,16 +184,17 @@ export function Scope({
   label?: string;
 }) {
   return (
-    <NativeSelect
+    <Select
       aria-label={label}
       value={value}
-      onChange={(e) => change(e.target.value)}
-    >
-      <option value="month">This month</option>
-      <option value="last-month">Last month</option>
-      <option value="year">This financial year</option>
-      <option value="all">All dates</option>
-    </NativeSelect>
+      onChange={(next) => change(next ?? "")}
+      data={[
+        { value: "month", label: "This month" },
+        { value: "last-month", label: "Last month" },
+        { value: "year", label: "This financial year" },
+        { value: "all", label: "All dates" },
+      ]}
+    />
   );
 }
 export function NavigationIcon({ name }: { name: string }) {
