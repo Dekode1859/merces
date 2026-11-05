@@ -19,6 +19,12 @@
 - Be concise. Explain decisions, not routine actions.
 - State assumptions only when they materially affect the result.
 - Do not generate lengthy plans for trivial changes.
+- Communicate findings, verification results, and explanations directly in chat
+  using simple, concise language. Do not overcomplicate explanations.
+- Do not create unnecessary evidence files, JSON reports, summaries, or other
+  artifacts that merely duplicate information suitable for chat. This applies
+  even to temporary, ignored, and uncommitted files. Create files only when
+  requested by the user or necessary for the task's actual functionality.
 
 ## Scope
 - Implement only requested behavior.
