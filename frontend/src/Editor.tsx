@@ -1,4 +1,4 @@
-import { Button, Checkbox, Select, Textarea } from "@mantine/core";
+import { Alert, Button, Checkbox, Select, Textarea } from "@mantine/core";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type {
   Client,
@@ -9,13 +9,15 @@ import type {
   LineInput,
   IssuerInput,
   ClientInput,
+  TaxProfile,
 } from "./contracts";
-import { api, ApiError } from "./api";
-import { ClientFields, ClientForm } from "./Profiles";
+import { api, ApiError, assetUrl } from "./api";
+import { ClientFields, ClientForm, PartyFields, PaymentFields } from "./Profiles";
 import { ClientSelect } from "./ClientSelect";
 import { blankService, calculate, draftInput, meaningfulNewInvoice } from "./invoice-model";
 import { Confirm, ErrorNotice, Field, Modal } from "./ui";
 import { useFormats } from "./format";
+import { billingProfileErrors } from "./profile-validation";
 
 export type EditorSeed = { input: DraftInput; issuer: IssuerInput | null; client: Client | null };
 
@@ -26,19 +28,32 @@ const clientOverridePaths = [
   "billing_address.country", "tax_info.pan", "tax_info.gstin",
 ] as const;
 
-function invoiceClient(client: ClientInput, overrides: DraftInput["overrides"]): ClientInput {
+function invoiceParty<T extends ClientInput | IssuerInput>(client: T, overrides: DraftInput["overrides"], party: "client" | "issuer"): T {
   const result = structuredClone(client);
-  for (const path of clientOverridePaths) {
-    const key = `client.${path}`;
-    if (!Object.hasOwn(overrides ?? {}, key)) continue;
+  for (const [key, value] of Object.entries(overrides ?? {})) {
+    if (!key.startsWith(`${party}.`)) continue;
+    const path = key.slice(party.length + 1);
     const parts = path.split(".");
     let target = result as unknown as Record<string, unknown>;
     for (const part of parts.slice(0, -1)) {
       target = (target[part] ??= {}) as Record<string, unknown>;
     }
-    target[parts.at(-1)!] = overrides![key];
+    target[parts.at(-1)!] = value;
   }
   return result;
+}
+
+function issuerChanges(before: IssuerInput, after: IssuerInput): Record<string, string | null> {
+  const changes: Record<string, string | null> = {};
+  function compare(previous: Record<string, unknown>, next: Record<string, unknown>, prefix: string) {
+    for (const [key, value] of Object.entries(next)) {
+      const path = `${prefix}.${key}`;
+      if (value && typeof value === "object") compare((previous[key] ?? {}) as Record<string, unknown>, value as Record<string, unknown>, path);
+      else if (value !== previous[key]) changes[path] = value as string | null;
+    }
+  }
+  compare(before as Record<string, unknown>, after as Record<string, unknown>, "issuer");
+  return changes;
 }
 
 export function Editor({
@@ -51,7 +66,7 @@ export function Editor({
   profile,
 }: {
   onDirty: (v: boolean) => void;
-  profile: () => void;
+  profile: (draftId: string) => void;
   initial: Draft | null;
   seed?: EditorSeed;
   persisted?: (id: string) => void;
@@ -66,11 +81,16 @@ export function Editor({
     [draft, setDraft] = useState(initial),
     [clients, setClients] = useState<Client[]>(seed?.client ? [seed.client] : []),
     [issuerState, setIssuerState] = useState<string>(),
+    [taxProfile, setTaxProfile] = useState<TaxProfile | null>(null),
     [error, setError] = useState<unknown>(),
     [status, setStatus] = useState(initial ? "Saved" : "Not saved"),
     [review, setReview] = useState(false),
+    [billingIssues, setBillingIssues] = useState<string[]>([]),
+    [reviewLoading, setReviewLoading] = useState(false),
+    [setupLoading, setSetupLoading] = useState(false),
     [createClient, setCreateClient] = useState(false),
     [syncClient, setSyncClient] = useState(false),
+    [editIssuer, setEditIssuer] = useState(false),
     [discard, setDiscard] = useState(false),
     [conflict, setConflict] = useState<Draft | null>(null),
     [pending, setPending] = useState(false);
@@ -80,12 +100,13 @@ export function Editor({
     server = useRef(initial),
     saving = useRef<Promise<Draft> | null>(null),
     mounted = useRef(true),
-    finalKey = useRef<string | null>(null),
+    finalCommand = useRef<{ draftId: string; revision: number; key: string } | null>(null),
     copyBody = JSON.stringify(body);
   current.current = body;
   const dirty = server.current
     ? JSON.stringify(body) !== JSON.stringify(saved.current)
     : meaningfulNewInvoice(body, defaults.current);
+  const preparing = reviewLoading || setupLoading;
   useEffect(() => {
     onDirty(dirty);
   }, [dirty, onDirty]);
@@ -120,7 +141,7 @@ export function Editor({
     api
       .tax()
       .then((t) => {
-        if (active) setIssuerState(t.gst?.gstin?.slice(0, 2));
+        if (active) { setIssuerState(t.gst?.gstin?.slice(0, 2)); setTaxProfile(t); }
       })
       .catch((e) => {
         if (active && !(e instanceof ApiError && e.code.includes("NOT_FOUND")))
@@ -185,7 +206,7 @@ export function Editor({
       })
       .catch(async (e) => {
         if (e instanceof ApiError && e.code === "STALE_DRAFT_REVISION" && server.current) {
-          const latest = await api.draft(server.current.id),
+          const latest = await api.draft(server.current.id, true),
             remote = draftInput(latest);
           const local = current.current;
           const keys = Object.keys(local) as Array<keyof DraftInput>;
@@ -274,12 +295,14 @@ export function Editor({
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
-  const issuer = draft?.resolved_issuer ?? seed?.issuer;
+  const issuerSource = draft?.resolved_issuer ?? seed?.issuer;
+  const issuer = issuerSource ? invoiceParty(issuerSource, body.overrides, "issuer") : null;
   const masterClient = body.client_id
-    ? clients.find((client) => client.id === body.client_id)
-      ?? (draft?.client_id === body.client_id ? draft.resolved_client : seed?.client)
+    ? (draft?.client_id === body.client_id ? draft.resolved_client : null)
+      ?? clients.find((client) => client.id === body.client_id)
+      ?? seed?.client
     : null;
-  const client = masterClient ? invoiceClient(masterClient, body.overrides) : null;
+  const client = masterClient ? invoiceParty(masterClient, body.overrides, "client") : null;
   const lines = body.line_items ?? [],
     tax = body.tax ?? { enabled: false },
     totals = calculate(lines, tax, issuerState);
@@ -291,10 +314,66 @@ export function Editor({
   function taxEdit(patch: Partial<InvoiceTax>) {
     edit({ tax: { ...tax, ...patch } });
   }
+  function selectClient(client: Client | null) {
+    if (client) setClients((list) => [...list.filter((saved) => saved.id !== client.id), client]);
+    edit({ client_id: client?.id ?? null, overrides: Object.fromEntries(
+      Object.entries(body.overrides ?? {}).filter(([path]) => !path.startsWith("client.")),
+    ) });
+  }
   const fieldError = (path: string) =>
     error instanceof ApiError
-      ? error.fields.find((e) => e.path === path)?.message
+      ? error.fields.find((e) => e.path.replace(/^overrides\./, "") === path)?.message
       : undefined;
+  const partyErrors = (party: "client" | "issuer") => error instanceof ApiError
+    ? Object.fromEntries(error.fields.filter((field) => field.path.replace(/^overrides\./, "").startsWith(`${party}.`))
+      .map((field) => [field.path.replace(/^overrides\./, "").slice(party.length + 1), field.message]))
+    : undefined;
+  async function saveAll() {
+    let latest = await save();
+    while (JSON.stringify(current.current) !== JSON.stringify(saved.current)) latest = await save();
+    return latest;
+  }
+  async function prepareReview() {
+    setReviewLoading(true);
+    setError(null);
+    try {
+      let latest = await saveAll();
+      if (!latest) return;
+      latest = await api.draft(latest.id, true);
+      const issues = Object.values(billingProfileErrors(latest.resolved_issuer));
+      try {
+        const tax = await api.tax(true);
+        setTaxProfile(tax);
+        setIssuerState(tax.gst?.gstin?.slice(0, 2));
+        if (latest.tax.enabled && (!tax.gst?.registered || !tax.gst.gstin))
+          issues.push("Add your GST registration and GSTIN to the billing profile.");
+      } catch (error) {
+        if (!(error instanceof ApiError && error.code.endsWith("NOT_FOUND"))) throw error;
+        setIssuerState(undefined);
+        setTaxProfile(null);
+        if (latest.tax.enabled)
+          issues.push("GST is enabled for this invoice. Add GST registration and GSTIN, or turn GST off.");
+      }
+      setBillingIssues(issues);
+      const input = draftInput(latest);
+      server.current = latest;
+      saved.current = input;
+      current.current = input;
+      setBody(input);
+      setDraft(latest);
+      setStatus("Saved");
+      setReview(true);
+    } catch (error) { setError(error); }
+    finally { setReviewLoading(false); }
+  }
+  async function continueSetup() {
+    setSetupLoading(true);
+    try {
+      const latest = await saveAll() ?? await api.createDraft(current.current);
+      profile(latest.id);
+    } catch (error) { setError(error); }
+    finally { setSetupLoading(false); }
+  }
   return (
     <>
       <header className="page-header">
@@ -319,25 +398,15 @@ export function Editor({
           </span>
           <Button
             onClick={() => void save().catch(() => {})}
-            disabled={!dirty || pending}
+            disabled={!dirty || pending || preparing}
           >
             Save draft
           </Button>
           <Button variant="filled"
             className="primary"
-            disabled={!!conflict || pending || status === "Saving…" || (!server.current && !dirty)}
-            onClick={async () => {
-              try {
-                await save();
-                if (
-                  JSON.stringify(current.current) !==
-                  JSON.stringify(saved.current)
-                ) {
-                  await save();
-                }
-                setReview(true);
-              } catch {}
-            }}
+            loading={reviewLoading}
+            disabled={!!conflict || pending || setupLoading || status === "Saving…" || (!server.current && !dirty)}
+            onClick={() => void prepareReview()}
           >
             Review invoice <span aria-hidden="true">→</span>
           </Button>
@@ -346,33 +415,62 @@ export function Editor({
       <ErrorNotice error={error} />
       {pending && <Button onClick={leave}>Return to invoices</Button>}
       <div className="editor-layout">
-        <fieldset className="editor-form" disabled={pending}>
+        <fieldset className="editor-form" disabled={pending || preparing}>
+          <section className="form-section">
+            <details className="billing-details">
+              <summary>
+                <span>Billing profile</span>
+                <span className={`disclosure-meta ${!issuer ? "missing-profile" : ""}`}>
+                  {issuer ? `${issuer.display_name || "Unnamed profile"}${Object.keys(billingProfileErrors(issuer)).length ? " · Incomplete" : ""}` : "Missing billing profile"}
+                </span>
+              </summary>
+              {issuer ? <>
+                <dl className="billing-overview">
+                  <div><dt>Billing name</dt><dd>{issuer.display_name || "Not set"}</dd></div>
+                  {issuer.legal_name && <div><dt>Legal name</dt><dd>{issuer.legal_name}</dd></div>}
+                  <div><dt>Business type</dt><dd>{issuer.entity_type === "organization" ? "Organization" : "Individual"}</dd></div>
+                  <div><dt>Billing address</dt><dd>{[
+                    issuer.billing_address?.line1, issuer.billing_address?.line2,
+                    [issuer.billing_address?.city, issuer.billing_address?.state, issuer.billing_address?.postal_code].filter(Boolean).join(", "),
+                    issuer.billing_address?.country,
+                  ].filter(Boolean).map((line, index) => <span className="party-line" key={index}>{line}</span>)}</dd></div>
+                  {issuer.contact?.email && <div><dt>Email</dt><dd>{issuer.contact.email}</dd></div>}
+                  {issuer.contact?.phone && <div><dt>Phone</dt><dd>{issuer.contact.phone}</dd></div>}
+                  <div><dt>Tax registration</dt><dd>{taxProfile?.gst?.registered ? "GST registered" : "Unregistered"}</dd></div>
+                  {taxProfile?.pan && <div><dt>PAN</dt><dd>{taxProfile.pan}</dd></div>}
+                  {taxProfile?.gst?.gstin && <div><dt>GSTIN</dt><dd>{taxProfile.gst.gstin}</dd></div>}
+                  {taxProfile?.gst?.default_tax_rate && <div><dt>Default GST rate</dt><dd>{taxProfile.gst.default_tax_rate}%</dd></div>}
+                  {taxProfile?.gst?.registered && <div><dt>Reverse charge by default</dt><dd>{taxProfile.gst.reverse_charge_applicable_by_default ? "Yes" : "No"}</dd></div>}
+                  {Object.entries(issuer.payment_details ?? {}).filter(([, value]) => value).map(([key, value]) =>
+                    <div key={key}><dt>{key.replaceAll("_", " ")}</dt><dd>{value}</dd></div>)}
+                  <div><dt>Invoice template</dt><dd>Standard</dd></div>
+                  {(["logo", "signature"] as const).map((purpose) => {
+                    const id = issuer.branding?.[`${purpose}_asset_id`];
+                    return id ? <div key={purpose}><dt>{purpose === "logo" ? "Logo" : "Signature"}</dt><dd><img className="asset-preview" src={assetUrl(id)} alt={`Issuer ${purpose}`} /></dd></div> : null;
+                  })}
+                </dl>
+              </> : <p className="muted">Set up your billing details before finalizing this invoice.</p>}
+              <div className="actions">
+                <Button disabled={!!conflict || pending || reviewLoading} loading={setupLoading} onClick={() => void continueSetup()}>
+                  {issuer ? "Edit billing profile" : "Set up billing profile"}
+                </Button>
+                {issuer && <Button variant="subtle" disabled={pending || preparing}
+                  onClick={() => setEditIssuer(true)}>Edit seller for this invoice</Button>}
+              </div>
+            </details>
+          </section>
           <section className="form-section">
             <h2>Invoice details</h2>
             <div className="form-grid">
-              <ClientSelect
+              <div className="invoice-client-select"><ClientSelect
                 selectedId={body.client_id ?? null}
                 selectedName={
-                  clients.find((client) => client.id === body.client_id)
-                    ?.display_name ??
-                  draft?.resolved_client?.display_name ??
+                  client?.display_name ??
                   "Loading client…"
                 }
                 error={fieldError("client_id")}
-                onChange={(client) => {
-                  if (client)
-                    setClients((list) => [
-                      ...list.filter((saved) => saved.id !== client.id),
-                      client,
-                    ]);
-                  edit({ client_id: client?.id ?? null, overrides: {} });
-                }}
-              />
-              <div className="field inline-action">
-                <Button onClick={() => setCreateClient(true)}>
-                  + New client
-                </Button>
-              </div>
+                onChange={selectClient}
+              /></div>
               <Field
                 label="Issue date"
                 type="date"
@@ -390,18 +488,14 @@ export function Editor({
             </div>
           </section>
           <section className="form-section">
+            <div className="client-information-section">
             <details className="client-details" open key={body.client_id ?? "no-client"}>
               <summary>Client information</summary>
-              {!body.client_id ? <p className="muted">Select a client to see their billing details.</p> : <>
-              <p className="muted">
-                These changes apply to this invoice. The saved client stays
-                unchanged.
-              </p>
+              <p className="muted">{body.client_id ? "These changes apply to this invoice. The saved client stays unchanged." : "Select a client above or create a new one."}</p>
+              {body.client_id && <>
               {client && <ClientFields
                 value={client}
-                fieldErrors={error instanceof ApiError ? Object.fromEntries(error.fields.map((field) => [
-                  field.path.replace(/^client\./, ""), field.message,
-                ])) : undefined}
+                fieldErrors={partyErrors("client")}
                 change={(next) => {
                   const overrides = { ...body.overrides };
                   const read = (value: ClientInput, path: string) => {
@@ -429,6 +523,8 @@ export function Editor({
               </Button>
               </>}
             </details>
+            <Button className="new-client-action" onClick={() => setCreateClient(true)}>+ New client</Button>
+            </div>
           </section>
           <section className="form-section">
             <div className="section-heading">
@@ -630,25 +726,30 @@ export function Editor({
             <strong>
               {issuer?.display_name || "Billing profile missing"}
             </strong>
-            <Button variant="subtle" className="text-button" onClick={profile}>
-              Edit billing profile
-            </Button>
             <small>BILL TO</small>
             <strong>
-              {body.overrides?.["client.display_name"] ||
-                clients.find((c) => c.id === body.client_id)?.display_name ||
+              {client?.display_name ||
                 "Select a client"}
             </strong>
           </div>
         </aside>
       </div>
+      {editIssuer && issuer && <Modal title="Seller information for this invoice" close={() => setEditIssuer(false)} wide>
+        <div className="modal-body">
+          <p className="muted">Your saved billing profile stays unchanged.</p>
+          <PartyFields value={issuer} fieldErrors={partyErrors("issuer")}
+            change={(next) => edit({ overrides: { ...body.overrides, ...issuerChanges(issuer, next as IssuerInput) } })} />
+          <h3>Payment details</h3>
+          <PaymentFields value={issuer} fieldErrors={partyErrors("issuer")}
+            change={(next) => edit({ overrides: { ...body.overrides, ...issuerChanges(issuer, next) } })} />
+          <ErrorNotice error={error} />
+        </div>
+        <footer><Button onClick={() => setEditIssuer(false)}>Done</Button></footer>
+      </Modal>}
       {createClient && (
         <ClientForm
           close={() => setCreateClient(false)}
-          saved={(client) => {
-            setClients((current) => [...current, client]);
-            edit({ client_id: client.id, overrides: {} });
-          }}
+          saved={selectClient}
         />
       )}
       {syncClient && (
@@ -661,11 +762,11 @@ export function Editor({
             const overrides = body.overrides ?? {};
             const updated = await api.saveClient(
               {
-                ...invoiceClient({
+                ...invoiceParty({
                   display_name: client.display_name, legal_name: client.legal_name,
                   entity_type: client.entity_type, contact: client.contact,
                   billing_address: client.billing_address, tax_info: client.tax_info,
-                }, overrides),
+                }, overrides, "client"),
               },
               client.id,
             );
@@ -685,6 +786,7 @@ export function Editor({
         <Confirm
           title="Finalize this invoice?"
           dismissible={!pending}
+          disabled={!pending && (billingIssues.length > 0 || setupLoading)}
           wide
           label={pending ? "Check finalization" : "Finalize invoice"}
           close={() => {
@@ -692,35 +794,47 @@ export function Editor({
           }}
           action={async () => {
             if (conflict) throw new Error("Resolve the draft conflict first.");
-            const latest = await save();
-            if (!latest) throw new Error("Add invoice details before finalizing.");
-            finalKey.current ??= crypto.randomUUID();
+            if (!finalCommand.current) {
+              const latest = await save();
+              if (!latest) throw new Error("Add invoice details before finalizing.");
+              finalCommand.current = { draftId: latest.id, revision: latest.revision, key: crypto.randomUUID() };
+            }
+            const command = finalCommand.current;
+            const uncertain = (error: unknown) => error instanceof ApiError
+              && (error.code === "CONNECTION_ERROR" || error.status >= 500);
             try {
               let result;
               try {
                 result = await api.finalize(
-                  latest.id,
-                  latest.revision,
-                  finalKey.current,
+                  command.draftId,
+                  command.revision,
+                  command.key,
                 );
               } catch (e) {
-                if (e instanceof ApiError && e.code === "CONNECTION_ERROR")
+                if (uncertain(e))
                   result = await api.finalize(
-                    latest.id,
-                    latest.revision,
-                    finalKey.current,
+                    command.draftId,
+                    command.revision,
+                    command.key,
                   );
                 else throw e;
               }
               done(result.invoice);
             } catch (e) {
-              if (e instanceof ApiError && e.code === "CONNECTION_ERROR") {
+              if (uncertain(e)) {
                 setPending(true);
                 throw new Error(
                   "Finalization status is unknown. Check again using the same request; no new invoice will be created.",
                 );
               }
-              finalKey.current = null;
+              finalCommand.current = null;
+              setPending(false);
+              if (e instanceof ApiError && e.code === "FINALIZATION_BLOCKED"
+                && e.fields.some((field) => /^(issuer|tax_profile)/.test(field.path))) {
+                setBillingIssues(e.fields.filter((field) => /^(issuer|tax_profile)/.test(field.path)).map((field) => field.message));
+                await continueSetup();
+                throw e;
+              }
               if (e instanceof ApiError && e.code === "FINALIZATION_BLOCKED")
                 setReview(false);
               setError(e);
@@ -728,6 +842,16 @@ export function Editor({
             }
           }}
         >
+          {billingIssues.length > 0 && !pending && <Alert color="yellow" title="Complete your billing profile" role="alert">
+            <ul>{billingIssues.map((issue) => <li key={issue}>{issue}</li>)}</ul>
+            <div className="actions">
+            <Button loading={setupLoading} onClick={() => void continueSetup()}>Complete billing profile</Button>
+            {body.tax?.enabled && (!taxProfile?.gst?.registered || !taxProfile.gst.gstin) && <Button variant="subtle"
+              onClick={() => { taxEdit({ enabled: false, rate: null, reverse_charge: false, place_of_supply: null }); setReview(false); }}>
+              Use non-GST invoice
+            </Button>}
+            </div>
+          </Alert>}
           <p>
             Once finalized, the invoice content cannot be edited. A permanent
             number will be assigned.

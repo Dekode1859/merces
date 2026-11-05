@@ -195,6 +195,86 @@ def setup(client, h):
     return response.json()["id"]
 
 
+@pytest.mark.parametrize("tax_setup", [None, {}, {"pan": "ABCDE1234F"}])
+def test_non_gst_invoice_needs_no_gst_registration_or_tax_setup(
+    local_runtime, tax_setup
+):
+    h = headers(local_runtime)
+    party = {
+        "display_name": "Independent professional",
+        "billing_address": {"line1": "12 Road", "city": "Delhi", "country": "IN"},
+    }
+    with TestClient(create_app(runtime=local_runtime)) as client:
+        assert (
+            client.put("/api/v1/issuer-profile", headers=h, json=party).status_code
+            == 200
+        )
+        if tax_setup is not None:
+            assert (
+                client.put("/api/v1/tax-profile", headers=h, json=tax_setup).status_code
+                == 200
+            )
+        customer = client.post("/api/v1/clients", headers=h, json=party).json()
+        draft = client.post(
+            "/api/v1/drafts",
+            headers=h,
+            json={
+                "client_id": customer["id"],
+                "line_items": [
+                    {
+                        "description": "Consultation",
+                        "quantity_value": "1",
+                        "unit_rate": "1000",
+                    }
+                ],
+            },
+        ).json()
+        response = client.post(
+            f"/api/v1/drafts/{draft['id']}/finalize",
+            headers={**h, "Idempotency-Key": str(uuid4())},
+            json={"expected_revision": draft["revision"]},
+        )
+        assert response.status_code == 201, response.text
+        invoice = response.json()["invoice"]
+        assert invoice["tax"]["enabled"] is False
+        assert invoice["tax_total"] == "0.00"
+        assert invoice["grand_total"] == "1000.00"
+        assert invoice["issuer_snapshot"]["tax_identifiers"] == {
+            "pan": tax_setup.get("pan") if tax_setup else None,
+            "gstin": None,
+            "tax_registration_type": "unregistered",
+        }
+        assert (
+            client.get(f"/api/v1/invoices/{invoice['id']}/pdf", headers=h).status_code
+            == 200
+        )
+        rejected = client.post(
+            "/api/v1/drafts",
+            headers=h,
+            json={
+                "client_id": customer["id"],
+                "tax": {"enabled": True, "rate": "18", "place_of_supply": "07"},
+                "line_items": [
+                    {
+                        "description": "Consultation",
+                        "quantity_value": "1",
+                        "unit_rate": "1000",
+                        "sac_code": "998311",
+                    }
+                ],
+            },
+        ).json()
+        response = client.post(
+            f"/api/v1/drafts/{rejected['id']}/finalize",
+            headers={**h, "Idempotency-Key": str(uuid4())},
+            json={"expected_revision": rejected["revision"]},
+        )
+        assert response.status_code == 422
+        assert "tax_profile.gst.gstin" in {
+            field["path"] for field in response.json()["errors"]
+        }
+
+
 def test_persistent_full_workflow_and_two_account_isolation(local_runtime):
     h = headers(local_runtime)
     other = headers(local_runtime, uuid4())

@@ -225,7 +225,8 @@ function App() {
   const section = ["/", "/login", "/signup", "/otp"].includes(route)
       ? "home"
       : route.split("/")[1],
-    clientId = route.startsWith("/clients/") ? route.split("/")[2] : null;
+    clientId = route.startsWith("/clients/") ? route.split("/")[2] : null,
+    returnDraftId = new URLSearchParams(location.hash.split("?")[1]).get("draft");
   return (
     <WorkspacePreferences value={preferences}>
       <div className="app-shell" key={accountId}>
@@ -348,13 +349,15 @@ function App() {
                 />
               )
             ) : section === "profile" ? (
-              <Profile changed={refresh} />
+              <Profile changed={refresh} continueInvoice={returnDraftId
+                ? () => navigate(`/draft/${encodeURIComponent(returnDraftId)}`)
+                : undefined} />
             ) : section === "settings" ? (
               <Settings changed={refresh} />
             ) : section === "draft" && route === "/draft/new" ? (
               <NewInvoice
                 onDirty={(value) => { dirty.current = value; }}
-                profile={() => navigate("/profile")}
+                profile={(id) => { dirty.current = false; navigate(`/profile?draft=${encodeURIComponent(id)}`); }}
                 persisted={(id) => {
                   // Update reload/bookmark behavior without remounting the editor
                   // while a save may still be merging edits made in flight.
@@ -375,7 +378,7 @@ function App() {
                 onDirty={(v) => {
                   dirty.current = v;
                 }}
-                profile={() => navigate("/profile")}
+                profile={(id) => { dirty.current = false; navigate(`/profile?draft=${encodeURIComponent(id)}`); }}
                 done={(i) => {
                   dirty.current = false;
                   refresh();

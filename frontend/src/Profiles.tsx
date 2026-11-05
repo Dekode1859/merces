@@ -11,7 +11,7 @@ import type {
 } from "./contracts";
 import { api, ApiError, asset, assetUrl, removeAsset } from "./api";
 import { ErrorNotice, Field, Modal } from "./ui";
-import { validateTaxProfile } from "./profile-validation";
+import { billingProfileErrors, validateTaxProfile } from "./profile-validation";
 import { IndiaLocationFields } from "./IndiaLocationFields";
 
 const emptyParty: ClientInput = {
@@ -226,7 +226,25 @@ export function ClientForm({
     </Modal>
   );
 }
-export function Profile({ changed }: { changed: () => void }) {
+export function PaymentFields({ value, change, fieldErrors }: {
+  value: IssuerInput;
+  change: (value: IssuerInput) => void;
+  fieldErrors?: Record<string, string>;
+}) {
+  const labels = {
+    account_name: "Account holder", bank_name: "Bank name", account_number: "Account number",
+    ifsc: "IFSC", upi_id: "UPI ID", swift_code: "SWIFT code", international_payment_notes: "International payment notes",
+  };
+  return <div className="form-grid">
+    {(Object.keys(labels) as Array<keyof typeof labels>).map((key) => <Field key={key}
+      label={labels[key]} value={value.payment_details?.[key] ?? ""}
+      maxLength={key === "international_payment_notes" ? 1000 : 200}
+      error={fieldErrors?.[`payment_details.${key}`]}
+      onChange={(event) => change({ ...value, payment_details: { ...value.payment_details, [key]: event.target.value || null } })} />)}
+  </div>;
+}
+
+export function Profile({ changed, continueInvoice }: { changed: () => void; continueInvoice?: () => void }) {
   const [value, setValue] = useState<IssuerInput>({
       display_name: "",
       billing_address: emptyParty.billing_address,
@@ -362,7 +380,7 @@ export function Profile({ changed }: { changed: () => void }) {
             const form = e.currentTarget;
             setError(null);
             setMessage("");
-            const errors = validateTaxProfile(tax);
+            const errors = { ...validateTaxProfile(tax), ...(continueInvoice ? billingProfileErrors(value) : {}) };
             setCheckedTaxFields({
               pan: true,
               "gst.gstin": true,
@@ -395,6 +413,7 @@ export function Profile({ changed }: { changed: () => void }) {
               setTax(savedTax);
               setMessage("Billing and tax profiles saved.");
               changed();
+              continueInvoice?.();
             } catch (e) {
               if (e instanceof ApiError && e.fields.length) {
                 setFieldErrors(Object.fromEntries(e.fields.map((field) => [
@@ -511,50 +530,8 @@ export function Profile({ changed }: { changed: () => void }) {
           </section>
           <section className="form-section">
             <h2>Payment details</h2>
-            <div className="form-grid">
-              {(
-                [
-                  "account_name",
-                  "bank_name",
-                  "account_number",
-                  "ifsc",
-                  "upi_id",
-                  "swift_code",
-                  "international_payment_notes",
-                ] as const
-              ).map((key) => (
-                <Field
-                  key={key}
-                  label={
-                    {
-                      account_name: "Account holder",
-                      bank_name: "Bank name",
-                      account_number: "Account number",
-                      ifsc: "IFSC",
-                      upi_id: "UPI ID",
-                      swift_code: "SWIFT code",
-                      international_payment_notes:
-                        "International payment notes",
-                    }[key]
-                  }
-                  value={value.payment_details?.[key] ?? ""}
-                  maxLength={key === "international_payment_notes" ? 1000 : 200}
-                  error={fieldErrors[`payment_details.${key}`]}
-                  onChange={(e) => {
-                    setFieldErrors((errors) => ({
-                      ...errors, [`payment_details.${key}`]: "",
-                    }));
-                    setValue({
-                      ...value,
-                      payment_details: {
-                        ...value.payment_details,
-                        [key]: e.target.value || null,
-                      },
-                    });
-                  }}
-                />
-              ))}
-            </div>
+            <PaymentFields value={value} fieldErrors={fieldErrors}
+              change={(next) => { setValue(next); setFieldErrors({}); }} />
           </section>
           <section className="form-section">
             <h2>Branding</h2>
@@ -607,7 +584,7 @@ export function Profile({ changed }: { changed: () => void }) {
           <ErrorNotice error={error} />
           <div className="actions">
             <Button variant="filled" type="submit" className="primary" loading={busy} disabled={!loaded}>
-              {busy ? "Saving…" : "Save billing profile"}
+              {busy ? "Saving…" : continueInvoice ? "Save and continue invoice" : "Save billing profile"}
             </Button>
             <span role="status">{message}</span>
           </div>

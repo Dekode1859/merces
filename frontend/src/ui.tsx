@@ -123,6 +123,7 @@ export function Confirm({
   destructive = false,
   wide = false,
   dismissible = true,
+  disabled = false,
 }: {
   title: string;
   children: ReactNode;
@@ -132,6 +133,7 @@ export function Confirm({
   destructive?: boolean;
   wide?: boolean;
   dismissible?: boolean;
+  disabled?: boolean;
 }) {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState<unknown>();
@@ -154,7 +156,7 @@ export function Confirm({
         </Button>
         <Button
           variant="filled" color={destructive ? "red" : undefined} loading={busy}
-          disabled={busy}
+          disabled={busy || disabled}
           onClick={async () => {
             setBusy(true);
             setError(null);

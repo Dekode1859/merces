@@ -8,6 +8,55 @@ async function enter(page: Page) {
   await expect(page.getByRole("heading", { name: "New invoice", exact: true })).toBeVisible();
 }
 
+for (const width of [1440, 390]) test(`billing overview precedes client entry and new client belongs to its information section at ${width}px`, async ({ page, request }) => {
+  const name = "Independent professional practice and consulting studio";
+  await request.put("/api/v1/issuer-profile", { data: {
+    display_name: name, legal_name: "Example Professional", contact: { email: "seller@example.com", phone: "1234567890" },
+    billing_address: { line1: "12 Practice Road", city: "Mumbai", state: "Maharashtra", country: "IN" },
+    payment_details: { upi_id: "practice@upi" },
+  } });
+  await request.put("/api/v1/tax-profile", { data: { pan: "ABCDE1234F" } });
+  await page.setViewportSize({ width, height: 900 });
+  await enter(page);
+  const billing = page.locator(".billing-details");
+  await expect(billing).not.toHaveAttribute("open", "");
+  await expect(page.locator(".editor-form > section").first()).toContainText("Billing profile");
+  await expect(billing.locator("summary")).toContainText(name);
+  await billing.locator("summary").click();
+  for (const text of ["12 Practice Road", "seller@example.com", "1234567890", "ABCDE1234F", "practice@upi"])
+    await expect(billing).toContainText(text);
+  const client = page.locator(".client-details");
+  await expect(client.getByLabel("Display name", { exact: true })).toHaveCount(0);
+  await expect(page.locator(".invoice-client-select").getByRole("button", { name: "+ New client", exact: true })).toHaveCount(0);
+  await client.locator("summary").click();
+  await expect(client).not.toHaveAttribute("open", "");
+  const newClient = page.locator(".client-information-section").getByRole("button", { name: "+ New client", exact: true });
+  await expect(newClient).toBeVisible();
+  const headingBounds = (await client.locator("summary").boundingBox())!;
+  const buttonBounds = (await newClient.boundingBox())!;
+  expect(Math.abs(headingBounds.y + headingBounds.height / 2 - buttonBounds.y - buttonBounds.height / 2)).toBeLessThan(2);
+  await newClient.click();
+  const dialog = page.getByRole("dialog");
+  const clientName = `New client from information ${Date.now()}`;
+  await dialog.getByLabel("Display name", { exact: true }).fill(clientName);
+  await dialog.getByRole("button", { name: "Save client", exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Client", exact: true })).toHaveText(clientName);
+  await expect(client).toHaveAttribute("open", "");
+  await expect(client.getByLabel("Display name", { exact: true })).toHaveValue(clientName);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test("a missing billing profile is visible before opening its disclosure", async ({ page }) => {
+  await page.route("**/issuer-profile", (route) => route.fulfill({ status: 404, json: { code: "ISSUER_PROFILE_NOT_FOUND", message: "Set up billing profile." } }));
+  await enter(page);
+  const billing = page.locator(".billing-details");
+  await expect(billing).not.toHaveAttribute("open", "");
+  await expect(billing.locator("summary")).toContainText("Missing billing profile");
+  await billing.locator("summary").click();
+  await expect(billing.getByRole("button", { name: "Set up billing profile", exact: true })).toBeVisible();
+});
+
 test("untouched invoices never write a draft, even after ten seconds or adding blank rows", async ({ page, request }) => {
   const before = await (await request.get("/api/v1/drafts")).json();
   const writes: string[] = [];
@@ -133,6 +182,7 @@ test("shared client form keeps location pairs consistent in creation, editing an
   expect(draft.resolved_client.billing_address).toMatchObject({ state: "Karnataka", city: "Bengaluru" });
   expect((await (await request.get(`/api/v1/clients/${draft.client_id}`)).json()).billing_address).toMatchObject({ state: "Maharashtra", city: "Mumbai" });
   await page.getByRole("link", { name: "Clients", exact: true }).click();
+  await page.getByLabel("Search clients", { exact: true }).fill(name);
   await page.getByRole("button", { name, exact: true }).click();
   await page.getByRole("button", { name: "Edit client", exact: true }).click();
   const edit = page.getByRole("dialog", { name: "Edit client", exact: true });

@@ -54,7 +54,6 @@ export function IndiaLocationFields({ address, change, errors }: {
         className="field"
         label="City"
         searchable
-        limit={50}
         disabled={!states}
         value={selection || null}
         placeholder={!states && !error ? "Loading locations…" : "Select a city"}

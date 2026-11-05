@@ -120,6 +120,7 @@ class IssuerSnapshot(ClientSnapshot):
 
 
 class Invoice(Totals):
+    currency: Literal["INR"] = "INR"
     id: UUID
     account_id: UUID
     issuer_profile_id: UUID

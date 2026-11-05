@@ -308,7 +308,7 @@ test("mobile layout, long client names, modal focus and empty auth remain usable
   ).toBeTruthy();
   await page
     .getByRole("dialog")
-    .getByRole("button", { name: "Close dialog" })
+    .getByRole("button", { name: "Close invoice preview" })
     .click();
   await page.getByRole("link", { name: "Clients", exact: true }).click();
   await page.getByRole("button", { name: "+ New client" }).click();
@@ -387,7 +387,7 @@ test("GST validation, decimal totals and invoice-only overrides follow the API c
   await expect(preview.getByText("₹1,180.00")).toBeVisible();
   await expect(preview.getByText("invoice-only@example.com")).toBeVisible();
   await expect(preview.getByText("₹90.00")).toHaveCount(2);
-  await preview.getByRole("button", { name: "Close dialog" }).click();
+  await preview.getByRole("button", { name: "Close invoice preview" }).click();
   // Leave shared local test account defaults ready for the remaining scenarios.
   expect(
     (await request.put("/api/v1/tax-profile", { data: {} })).ok(),

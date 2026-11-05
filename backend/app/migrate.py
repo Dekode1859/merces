@@ -76,5 +76,9 @@ def migrate(database_url: str, schema: str | None = None) -> int:
 if __name__ == "__main__":
     url = os.environ.get("DATABASE_URL")
     if not url:
-        raise SystemExit("Set DATABASE_URL before running migrations.")
-    print(f"Applied {migrate(url)} migration(s).")
+        print(
+            "SQL migrations not run: DATABASE_URL is unset. "
+            "Apply SQL manually or configure it explicitly."
+        )
+    else:
+        print(f"Applied {migrate(url)} migration(s).")

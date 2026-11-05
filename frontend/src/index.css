@@ -893,16 +893,53 @@ th.numeric {
 .editor-form details .field {
   margin-top: 24px;
 }
-.editor-form .client-details {
+.editor-form .client-details,
+.editor-form .billing-details {
   margin: 0;
   border: 0;
   padding: 0;
 }
-.editor-form .client-details summary {
+.editor-form .client-details summary,
+.editor-form .billing-details summary {
   font-size: 19px;
   font-weight: 600;
   color: var(--ink);
   padding: 0;
+}
+.billing-details summary {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+}
+.billing-details summary::before { content: "▸"; }
+.billing-details[open] summary::before { content: "▾"; }
+.billing-details summary > span:first-child { flex-shrink: 0; }
+.billing-details .disclosure-meta {
+  margin-left: auto;
+  min-width: 0;
+  text-align: right;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.billing-details .missing-profile { color: var(--mantine-color-red-7); }
+.billing-overview {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+  margin: 24px 0;
+}
+.billing-overview dt { color: var(--muted); font-size: 12px; margin-bottom: 8px; }
+.billing-overview dd { margin: 0; overflow-wrap: anywhere; }
+.invoice-client-select { grid-column: 1 / -1; }
+.client-information-section { position: relative; }
+.editor-form .client-information-section summary { padding-right: 145px; min-height: 42px; line-height: 42px; }
+.new-client-action { position: absolute; top: 0; right: 0; }
+@media (max-width: 600px) {
+  .billing-details summary { flex-wrap: wrap; gap: 8px; }
+  .billing-details .disclosure-meta { flex-basis: 100%; text-align: left; margin-left: 20px; }
+  .billing-overview { grid-template-columns: 1fr; }
 }
 .client-details > p {
   margin-top: 16px;
@@ -1523,3 +1560,15 @@ th {
 }
 .client-option { min-width: 0; overflow-wrap: anywhere; }
 .mantine-Combobox-dropdown .notice { margin: 8px; }
+
+/* Preview width follows the working area alongside the persistent sidebar. */
+:root { --invoice-preview-width: min(calc(100vw - 220px), max(520px, calc((100vw - 220px) / 2))); }
+.invoice-preview { border-radius: 0; }
+.invoice-preview-content { padding: 0; overflow-y: auto; }
+.party-line { display: block; overflow-wrap: anywhere; }
+@media (max-width: 850px) {
+  :root { --invoice-preview-width: min(calc(100vw - 170px), max(520px, calc((100vw - 170px) / 2))); }
+}
+@media (max-width: 640px) {
+  :root { --invoice-preview-width: 100vw; }
+}

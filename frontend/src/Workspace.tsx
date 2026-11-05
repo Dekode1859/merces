@@ -1,4 +1,4 @@
-import { ActionIcon, Button, Select, Tabs, UnstyledButton } from "@mantine/core";
+import { ActionIcon, Button, Drawer, Select, Tabs, UnstyledButton } from "@mantine/core";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type {
   Client,
@@ -9,7 +9,7 @@ import type {
   MoneySummary,
 } from "./contracts";
 import { api, exportPdf, query, assetUrl } from "./api";
-import { Confirm, Empty, ErrorNotice, Field, Modal, Scope } from "./ui";
+import { Confirm, Empty, ErrorNotice, Field, Scope } from "./ui";
 import { useFormats } from "./format";
 
 function useRemote<T>(load: () => Promise<T>, key: string) {
@@ -715,6 +715,21 @@ export function ClientDetail({
     </>
   );
 }
+function SnapshotParty({ party }: { party: Invoice["client_snapshot"] }) {
+  const address = party.address;
+  const lines = [
+    party.legal_name, address.line1, address.line2,
+    [address.city, address.state, address.postal_code].filter(Boolean).join(", "),
+    address.country, party.contact.email, party.contact.phone,
+  ];
+  return <>
+    <h3>{party.name}</h3>
+    <p>{lines.filter(Boolean).map((line, index) => <span className="party-line" key={index}>{line}</span>)}</p>
+    {(["pan", "gstin"] as const).map((key) => party.tax_identifiers[key]
+      ? <p key={key}>{key.toUpperCase()} {party.tax_identifiers[key]}</p> : null)}
+  </>;
+}
+
 export function InvoiceDocument({ invoice: i }: { invoice: Invoice }) {
   const { dateText, money } = useFormats();
   return (
@@ -732,17 +747,7 @@ export function InvoiceDocument({ invoice: i }: { invoice: Invoice }) {
               m.
             </span>
           )}
-          <h3>{i.issuer_snapshot.name}</h3>
-          <p>
-            {i.issuer_snapshot.address.line1}
-            <br />
-            {i.issuer_snapshot.address.city}, {i.issuer_snapshot.address.state}
-            <br />
-            {i.issuer_snapshot.contact.email}
-          </p>
-          {i.issuer_snapshot.tax_identifiers.gstin && (
-            <p>GSTIN {i.issuer_snapshot.tax_identifiers.gstin}</p>
-          )}
+          <SnapshotParty party={i.issuer_snapshot} />
         </div>
         <div>
           <h2>Invoice</h2>
@@ -753,17 +758,7 @@ export function InvoiceDocument({ invoice: i }: { invoice: Invoice }) {
       <div className="invoice-parties">
         <div>
           <small>BILL TO</small>
-          <h3>{i.client_snapshot.name}</h3>
-          <p>
-            {i.client_snapshot.address.line1}
-            <br />
-            {i.client_snapshot.address.city}, {i.client_snapshot.address.state}
-            <br />
-            {i.client_snapshot.contact.email}
-          </p>
-          {i.client_snapshot.tax_identifiers.gstin && (
-            <p>GSTIN {i.client_snapshot.tax_identifiers.gstin}</p>
-          )}
+          <SnapshotParty party={i.client_snapshot} />
         </div>
         <dl>
           <div>
@@ -889,10 +884,14 @@ export function Preview({
     }
   };
   return (
-    <Modal
+    <Drawer
+      opened
+      position="right"
+      onClose={close}
+      size="var(--invoice-preview-width)"
+      classNames={{ content: "modal invoice-preview", body: "invoice-preview-content", header: "modal-header", title: "modal-title" }}
+      closeButtonProps={{ "aria-label": "Close invoice preview" }}
       title={`Invoice ${invoice.invoice_number_display}`}
-      close={close}
-      wide
     >
       <div className="preview-toolbar">
         <div className="actions">
@@ -935,7 +934,7 @@ export function Preview({
           {invoice.payment_status === "paid" ? "Mark unpaid" : "Mark paid"}
         </Button>
       </footer>
-    </Modal>
+    </Drawer>
   );
 }
 export function Payment({

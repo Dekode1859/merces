@@ -11,6 +11,22 @@ from app.main import create_app
 from app.migrate import migrate
 
 
+def test_migration_command_without_sql_configuration_does_not_connect():
+    environment = {
+        key: value for key, value in os.environ.items() if key != "DATABASE_URL"
+    }
+    result = subprocess.run(
+        [sys.executable, "-m", "app.migrate"],
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "SQL migrations not run: DATABASE_URL is unset" in result.stdout
+    assert "Applied" not in result.stdout
+
+
 @pytest.mark.parametrize("database_url", ["empty"], indirect=True)
 def test_clean_database_can_be_migrated_and_second_run_is_a_noop(
     database_url, identity_provider

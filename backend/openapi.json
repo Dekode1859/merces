@@ -5469,6 +5469,12 @@
           "tax_components": {
             "$ref": "#/components/schemas/TaxComponents"
           },
+          "currency": {
+            "type": "string",
+            "const": "INR",
+            "title": "Currency",
+            "default": "INR"
+          },
           "id": {
             "type": "string",
             "format": "uuid",

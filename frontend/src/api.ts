@@ -25,14 +25,17 @@ const base = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 export class ApiError extends Error {
   code: string;
   fields: Array<{ path: string; message: string }>;
+  status: number;
   constructor(
     message: string,
     code = "CONNECTION_ERROR",
     fields: Array<{ path: string; message: string }> = [],
+    status = 0,
   ) {
     super(message);
     this.code = code;
     this.fields = fields;
+    this.status = status;
   }
 }
 async function request<T>(
@@ -73,9 +76,15 @@ async function fetchRequest<T>(path: string, method = "GET", body?: unknown, key
       error?.message ?? `API request failed (${response.status}).`,
       error?.code,
       error?.errors,
+      response.status,
     );
   }
-  return response.status === 204 ? (undefined as T) : response.json();
+  if (response.status === 204) return undefined as T;
+  try {
+    return await response.json();
+  } catch {
+    throw new ApiError("The API response could not be read. Check the connection and try again.");
+  }
 }
 export function query(values: Record<string, string | number | undefined>) {
   const params = new URLSearchParams();
@@ -113,7 +122,9 @@ export const api = {
       `/${invoices ? "invoices" : "dashboard"}/summary${q}`,
     ),
   drafts: (page = 1) => request<DraftPage>(`/drafts?page=${page}`),
-  draft: (id: string) => request<Draft>(`/drafts/${id}`),
+  draft: (id: string, fresh = false) => fresh
+    ? privateCache.load(`/drafts/${id}`, () => fetchRequest<Draft>(`/drafts/${id}`), false)
+    : request<Draft>(`/drafts/${id}`),
   createDraft: (body: DraftInput = {}) =>
     request<Draft>("/drafts", "POST", body),
   saveDraft: (id: string, revision: number, body: DraftInput) =>
@@ -145,7 +156,9 @@ export const api = {
   issuer: () => request<IssuerProfile>("/issuer-profile"),
   saveIssuer: (body: IssuerInput) =>
     request<IssuerProfile>("/issuer-profile", "PUT", body),
-  tax: () => request<TaxProfile>("/tax-profile"),
+  tax: (fresh = false) => fresh
+    ? privateCache.load("/tax-profile", () => fetchRequest<TaxProfile>("/tax-profile"), false)
+    : request<TaxProfile>("/tax-profile"),
   saveTax: (body: TaxProfileInput) =>
     request<TaxProfile>("/tax-profile", "PUT", body),
   settings: () => request<Settings>("/settings"),
