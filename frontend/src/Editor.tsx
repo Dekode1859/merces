@@ -1,3 +1,4 @@
+import { Button, Checkbox, NativeSelect, Textarea } from "@mantine/core";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type {
   Client,
@@ -298,7 +299,7 @@ export function Editor({
     <>
       <header className="page-header">
         <div>
-          <button
+          <Button variant="subtle"
             className="text-button"
             onClick={() => {
               if (!dirty || window.confirm("Leave with unsaved changes?"))
@@ -306,7 +307,7 @@ export function Editor({
             }}
           >
             ← Invoices
-          </button>
+          </Button>
           <h1>New invoice</h1>
         </div>
         <div className="actions">
@@ -316,13 +317,13 @@ export function Editor({
           >
             {status}
           </span>
-          <button
+          <Button
             onClick={() => void save().catch(() => {})}
             disabled={!dirty || pending}
           >
             Save draft
-          </button>
-          <button
+          </Button>
+          <Button variant="filled"
             className="primary"
             disabled={!!conflict || pending || status === "Saving…" || (!server.current && !dirty)}
             onClick={async () => {
@@ -339,11 +340,11 @@ export function Editor({
             }}
           >
             Review invoice <span aria-hidden="true">→</span>
-          </button>
+          </Button>
         </div>
       </header>
       <ErrorNotice error={error} />
-      {pending && <button onClick={leave}>Return to invoices</button>}
+      {pending && <Button onClick={leave}>Return to invoices</Button>}
       <div className="editor-layout">
         <fieldset className="editor-form" disabled={pending}>
           <section className="form-section">
@@ -368,9 +369,9 @@ export function Editor({
                 }}
               />
               <div className="field inline-action">
-                <button onClick={() => setCreateClient(true)}>
+                <Button onClick={() => setCreateClient(true)}>
                   + New client
-                </button>
+                </Button>
               </div>
               <Field
                 label="Issue date"
@@ -415,7 +416,7 @@ export function Editor({
                   edit({ overrides });
                 }}
               />}
-              <button
+              <Button
                 disabled={
                   !body.client_id ||
                   !Object.keys(body.overrides ?? {}).some((k) =>
@@ -425,7 +426,7 @@ export function Editor({
                 onClick={() => setSyncClient(true)}
               >
                 Save these changes to client
-              </button>
+              </Button>
               </>}
             </details>
           </section>
@@ -455,7 +456,7 @@ export function Editor({
                     <div className="line-numbers">
                       <label className="field">
                         <span>Bill by</span>
-                        <select
+                        <NativeSelect
                           aria-label={`Billing mode ${i + 1}`}
                           value={l.billing_mode ?? "quantity"}
                           onChange={(e) =>
@@ -467,7 +468,7 @@ export function Editor({
                         >
                           <option value="quantity">Quantity</option>
                           <option value="hours">Hours</option>
-                        </select>
+                        </NativeSelect>
                       </label>
                       <Field
                         label={
@@ -508,7 +509,7 @@ export function Editor({
                       </div>
                     </div>
                     <div className="actions line-actions">
-                      <button
+                      <Button variant="subtle"
                         className="text-button"
                         disabled={i === 0}
                         onClick={() => {
@@ -518,21 +519,21 @@ export function Editor({
                         }}
                       >
                         Move up
-                      </button>
-                      <button
+                      </Button>
+                      <Button variant="subtle" color="red"
                         className="text-button destructive"
                         onClick={() =>
                           edit({ line_items: lines.filter((_, j) => j !== i) })
                         }
                       >
                         Remove
-                      </button>
+                      </Button>
                     </div>
                   </div>
                 </div>
               ))}
             </div>
-            <button
+            <Button
               onClick={() =>
                 edit({
                   line_items: [
@@ -543,18 +544,14 @@ export function Editor({
               }
             >
               + Add service
-            </button>
+            </Button>
           </section>
           <section className="form-section">
             <h2>Tax & notes</h2>
-            <label className="check">
-              <input
-                type="checkbox"
+            <Checkbox className="check" label="Include GST"
                 checked={tax.enabled ?? false}
                 onChange={(e) => taxEdit({ enabled: e.target.checked })}
-              />{" "}
-              Include GST
-            </label>
+              />
             {tax.enabled && (
               <div className="form-grid">
                 <Field
@@ -573,30 +570,23 @@ export function Editor({
                     taxEdit({ place_of_supply: e.target.value || null })
                   }
                 />
-                <label className="check">
-                  <input
-                    type="checkbox"
+                <Checkbox className="check" label="Reverse charge"
                     checked={tax.reverse_charge ?? false}
                     onChange={(e) =>
                       taxEdit({ reverse_charge: e.target.checked })
                     }
-                  />{" "}
-                  Reverse charge
-                </label>
+                  />
               </div>
             )}
-            <label className="field">
-              <span>Notes</span>
-              <textarea
+            <Textarea className="field" label="Notes"
                 aria-label="Notes"
                 rows={3}
                 value={body.notes ?? ""}
                 onChange={(e) => edit({ notes: e.target.value || null })}
                 maxLength={10000}
               />
-            </label>
           </section>
-          <button
+          <Button variant="subtle" color="red"
             className="text-button destructive"
             onClick={() => {
               if (!server.current && !dirty) leave();
@@ -604,7 +594,7 @@ export function Editor({
             }}
           >
             {server.current ? "Delete draft" : "Discard invoice"}
-          </button>
+          </Button>
         </fieldset>
         <aside className="editor-summary">
           <div className="document-label">
@@ -641,9 +631,9 @@ export function Editor({
             <strong>
               {issuer?.display_name || "Billing profile missing"}
             </strong>
-            <button className="text-button" onClick={profile}>
+            <Button variant="subtle" className="text-button" onClick={profile}>
               Edit billing profile
-            </button>
+            </Button>
             <small>BILL TO</small>
             <strong>
               {body.overrides?.["client.display_name"] ||
@@ -849,7 +839,7 @@ export function Editor({
             </div>
           </div>
           <footer>
-            <button
+            <Button
               onClick={() => {
                 server.current = conflict;
                 saved.current = draftInput(conflict);
@@ -861,8 +851,8 @@ export function Editor({
               }}
             >
               Use saved version
-            </button>
-            <button
+            </Button>
+            <Button variant="filled"
               className="primary"
               onClick={() => {
                 const remote = draftInput(conflict);
@@ -887,7 +877,7 @@ export function Editor({
               }}
             >
               Keep my edits & save
-            </button>
+            </Button>
           </footer>
         </Modal>
       )}

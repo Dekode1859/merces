@@ -146,4 +146,11 @@ test("client search failure offers retry inside the dropdown", async ({
     .click();
   await expect(dropdown.getByRole("option").first()).toBeVisible();
   await expect(dropdown.getByRole("alert")).toHaveCount(0);
+  const search = dropdown.getByRole("combobox", { name: "Search clients", exact: true });
+  await search.focus();
+  await search.press("Tab");
+  await expect(search).not.toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(dropdown).toHaveCount(0);
+  await expect(page.getByRole("combobox", { name: "Client", exact: true })).not.toBeFocused();
 });

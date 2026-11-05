@@ -1,3 +1,4 @@
+import { NativeSelect } from "@mantine/core";
 import { useEffect, useId, useState } from "react";
 import type { BillingAddress, IndianState } from "./contracts";
 import { api } from "./api";
@@ -32,7 +33,7 @@ export function IndiaLocationFields({ address, change, errors }: {
     <>
       <label className="field">
         <span id={`${id}-state-label`}>State / Union territory</span>
-        <select
+        <NativeSelect
           aria-labelledby={`${id}-state-label`}
           aria-invalid={!!errors?.["billing_address.state"]}
           aria-describedby={errors?.["billing_address.state"] ? `${id}-state-error` : undefined}
@@ -47,12 +48,12 @@ export function IndiaLocationFields({ address, change, errors }: {
           <option value="">{!states && !error ? "Loading locations…" : "Select a state / union territory"}</option>
           {state && !selectedState && <option value={state}>{state} (saved)</option>}
           {states?.map((item) => <option key={item.name} value={item.name}>{item.name}</option>)}
-        </select>
+        </NativeSelect>
         {errors?.["billing_address.state"] && <small className="error-text" id={`${id}-state-error`}>{errors["billing_address.state"]}</small>}
       </label>
       <label className="field">
         <span id={`${id}-city-label`}>City</span>
-        <select
+        <NativeSelect
           aria-labelledby={`${id}-city-label`}
           aria-invalid={!!errors?.["billing_address.city"]}
           aria-describedby={errors?.["billing_address.city"] ? `${id}-city-error` : undefined}
@@ -69,7 +70,7 @@ export function IndiaLocationFields({ address, change, errors }: {
           {cities.map((item) => <option key={JSON.stringify([item.state, item.city])} value={JSON.stringify([item.state, item.city])}>
             {state ? item.city : `${item.city} — ${item.state}`}
           </option>)}
-        </select>
+        </NativeSelect>
         {errors?.["billing_address.city"] && <small className="error-text" id={`${id}-city-error`}>{errors["billing_address.city"]}</small>}
       </label>
       <ErrorNotice error={error} retry={() => { setError(null); setAttempt((value) => value + 1); }} />

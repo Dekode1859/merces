@@ -1,3 +1,5 @@
+import { useForm } from "@mantine/form";
+import { Button, Checkbox, FileInput, NativeSelect } from "@mantine/core";
 import { useEffect, useState } from "react";
 import type {
   Client,
@@ -66,7 +68,7 @@ export function PartyFields({
         />
         <label className="field">
           <span>Entity type</span>
-          <select
+          <NativeSelect
             value={value.entity_type ?? "individual"}
             onChange={(e) =>
               change({
@@ -77,7 +79,7 @@ export function PartyFields({
           >
             <option value="individual">Individual</option>
             <option value="organization">Organization</option>
-          </select>
+          </NativeSelect>
         </label>
         <Field
           label="Email"
@@ -182,48 +184,43 @@ export function ClientForm({
   saved: (c: Client) => void;
   close: () => void;
 }) {
-  const [value, setValue] = useState<ClientInput>(() =>
-      client
-        ? {
-            display_name: client.display_name,
-            legal_name: client.legal_name,
-            entity_type: client.entity_type,
-            billing_address: client.billing_address,
-            contact: client.contact,
-            tax_info: client.tax_info,
-          }
-        : structuredClone(emptyParty),
-    ),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState<unknown>();
+  // Controlled values keep the shared party/address fields in sync as a group.
+  const form = useForm<ClientInput>({
+    mode: "controlled",
+    initialValues: client ? {
+      display_name: client.display_name,
+      legal_name: client.legal_name,
+      entity_type: client.entity_type,
+      billing_address: client.billing_address,
+      contact: client.contact,
+      tax_info: client.tax_info,
+    } : structuredClone(emptyParty),
+  });
+  const [error, setError] = useState<unknown>();
   return (
-    <Modal title={client ? "Edit client" : "New client"} close={close} wide>
+    <Modal title={client ? "Edit client" : "New client"} close={close} dismissible={!form.submitting} wide>
       <form
-        onSubmit={async (e) => {
-          e.preventDefault();
-          setBusy(true);
+        onSubmit={form.onSubmit(async (value) => {
           setError(null);
           try {
             saved(await api.saveClient(value, client?.id));
             close();
-          } catch (e) {
-            setError(e);
-          } finally {
-            setBusy(false);
+          } catch (error) {
+            setError(error);
           }
-        }}
+        })}
       >
         <div className="modal-body">
-          <ClientFields value={value} change={setValue} errors={error} />
+          <ClientFields value={form.values} change={form.setValues} errors={error} />
           <ErrorNotice error={error} />
         </div>
         <footer>
-          <button type="button" onClick={close}>
+          <Button type="button" disabled={form.submitting} onClick={close}>
             Cancel
-          </button>
-          <button className="primary" disabled={busy}>
-            {busy ? "Saving…" : "Save client"}
-          </button>
+          </Button>
+          <Button variant="filled" type="submit" className="primary" loading={form.submitting}>
+            Save client
+          </Button>
         </footer>
       </form>
     </Modal>
@@ -442,9 +439,7 @@ export function Profile({ changed }: { changed: () => void }) {
           </section>
           <section className="form-section">
             <h2>Tax registration</h2>
-            <label className="check">
-              <input
-                type="checkbox"
+            <Checkbox className="check" label="GST registered"
                 checked={tax.gst?.registered ?? false}
                 onChange={(e) =>
                   setTax({
@@ -455,9 +450,7 @@ export function Profile({ changed }: { changed: () => void }) {
                     gst: { ...tax.gst, registered: e.target.checked },
                   })
                 }
-              />{" "}
-              GST registered
-            </label>
+              />
             <div className="form-grid">
               <Field
                 label="PAN"
@@ -497,9 +490,7 @@ export function Profile({ changed }: { changed: () => void }) {
                       }, "gst.default_tax_rate")
                     }
                   />
-                  <label className="check">
-                    <input
-                      type="checkbox"
+                  <Checkbox className="check" label="Reverse charge by default"
                       checked={
                         tax.gst.reverse_charge_applicable_by_default ?? false
                       }
@@ -513,9 +504,7 @@ export function Profile({ changed }: { changed: () => void }) {
                           },
                         })
                       }
-                    />{" "}
-                    Reverse charge by default
-                  </label>
+                    />
                 </>
               )}
             </div>
@@ -575,10 +564,6 @@ export function Profile({ changed }: { changed: () => void }) {
                   id = value.branding?.[key];
                 return (
                   <div className="field" key={purpose}>
-                    <label htmlFor={purpose}>
-                      {purpose === "logo" ? "Logo" : "Signature"} · PNG/JPEG, up
-                      to 5 MiB
-                    </label>
                     {id && (
                       <img
                         className="asset-preview"
@@ -586,17 +571,18 @@ export function Profile({ changed }: { changed: () => void }) {
                         alt={purpose}
                       />
                     )}
-                    <input
-                      id={purpose}
-                      type="file"
+                    <FileInput
+                      label={purpose === "logo" ? "Logo" : "Signature"}
+                      description="PNG/JPEG, up to 5 MiB"
+                      placeholder="Choose an image"
                       accept="image/png,image/jpeg"
+                      fileInputProps={{ id: purpose }}
                       disabled={busy}
-                      onChange={(e) =>
-                        void upload(e.target.files?.[0], purpose)
-                      }
+                      value={null}
+                      onChange={(file) => void upload(file ?? undefined, purpose)}
                     />
                     {id && (
-                      <button
+                      <Button
                         type="button"
                         onClick={async () => {
                           try {
@@ -611,7 +597,7 @@ export function Profile({ changed }: { changed: () => void }) {
                         }}
                       >
                         Remove {purpose}
-                      </button>
+                      </Button>
                     )}
                   </div>
                 );
@@ -620,9 +606,9 @@ export function Profile({ changed }: { changed: () => void }) {
           </section>
           <ErrorNotice error={error} />
           <div className="actions">
-            <button className="primary" disabled={busy || !loaded}>
+            <Button variant="filled" type="submit" className="primary" loading={busy} disabled={!loaded}>
               {busy ? "Saving…" : "Save billing profile"}
-            </button>
+            </Button>
             <span role="status">{message}</span>
           </div>
         </form>
@@ -695,7 +681,7 @@ export function Settings({ changed }: { changed: () => void }) {
               />
               <label className="field">
                 <span>Date format</span>
-                <select
+                <NativeSelect
                   value={value.date_format}
                   onChange={(e) =>
                     setValue({
@@ -708,21 +694,21 @@ export function Settings({ changed }: { changed: () => void }) {
                   {["DD/MM/YYYY", "MM/DD/YYYY", "YYYY-MM-DD"].map((f) => (
                     <option key={f}>{f}</option>
                   ))}
-                </select>
+                </NativeSelect>
               </label>
               <label className="field">
                 <span>Invoice template</span>
-                <select value="standard-v1" onChange={() => {}}>
+                <NativeSelect value="standard-v1" onChange={() => {}}>
                   <option value="standard-v1">Standard</option>
-                </select>
+                </NativeSelect>
               </label>
             </div>
           </section>
 
           <div className="actions">
-            <button className="primary" disabled={busy}>
+            <Button variant="filled" type="submit" className="primary" loading={busy}>
               {busy ? "Saving…" : "Save settings"}
-            </button>
+            </Button>
             <span role="status">{message}</span>
           </div>
         </form>

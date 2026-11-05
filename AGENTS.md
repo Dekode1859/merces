@@ -12,6 +12,9 @@
   task-first layout, hierarchy, redundancy, interaction-state, responsive, and
   visual-review checks; use the other UX skills as supporting guidance.
 - Security: `security-review`.
+- UI components: Mantine. Use `mantine-combobox`, `mantine-form`, and
+  `mantine-custom-components` for the matching tasks; prefer core components
+  before custom primitives. Shared theme defaults live in `frontend/src/theme.ts`.
 - Keep these skills local to this repository; do not install or link them
   into user-wide skill directories or other projects.
 

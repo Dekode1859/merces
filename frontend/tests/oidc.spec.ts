@@ -84,6 +84,7 @@ test("personalized OIDC workspace supports the client and invoice lifecycle", as
   await expect(page.locator(".mobile-account")).toHaveText(name);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.getByRole("button", { name: "Log out", exact: true }).click();
+  await expect(page.getByRole("link", { name: "Log in", exact: true })).toBeVisible();
   await login(page, "alice");
   await expect(page.getByRole("heading", { name: `Hello, ${name}.` })).toBeVisible();
   await page.setViewportSize({ width: 1440, height: 1000 });

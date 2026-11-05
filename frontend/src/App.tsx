@@ -1,3 +1,4 @@
+import { ActionIcon } from "@mantine/core";
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { privateCache } from "./private-cache";
@@ -276,7 +277,7 @@ function App() {
                 <strong>{name || email || "Your account"}</strong>
                 {name && email && <small>{email}</small>}
               </div>
-              <button
+              <ActionIcon variant="subtle"
                 className="icon-button"
                 aria-label="Log out"
                 disabled={authBusy}
@@ -290,7 +291,7 @@ function App() {
                 }}
               >
                 ↪
-              </button>
+              </ActionIcon>
             </div>
           </div>
         </aside>

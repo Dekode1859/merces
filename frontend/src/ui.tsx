@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { Alert, Button, Modal as MantineModal, NativeSelect, TextInput } from "@mantine/core";
+import { useId, useState } from "react";
 import type { ReactNode, InputHTMLAttributes } from "react";
 import { ApiError } from "./api";
 export function Field({
@@ -6,7 +7,7 @@ export function Field({
   error,
   formatMessage,
   ...props
-}: InputHTMLAttributes<HTMLInputElement> & { label: string; error?: string; formatMessage?: string }) {
+}: Omit<InputHTMLAttributes<HTMLInputElement>, "size"> & { label: string; error?: string; formatMessage?: string }) {
   const generatedId = useId();
   const id = props.id ?? props.name ?? generatedId;
   const [nativeError, setNativeError] = useState("");
@@ -15,33 +16,27 @@ export function Field({
     ? formatMessage || "Check the format of this value."
     : input.validationMessage;
   return (
-    <label className="field" htmlFor={id}>
-      <span id={`${id}-label`}>{label}</span>
-      <input
-        {...props}
-        id={id}
-        aria-labelledby={`${id}-label`}
-        aria-invalid={!!shownError}
-        aria-describedby={shownError ? `${id}-error` : undefined}
-        onInvalid={(event) => {
-          setNativeError(validationMessage(event.currentTarget));
-          props.onInvalid?.(event);
-        }}
-        onBlur={(event) => {
-          setNativeError(validationMessage(event.currentTarget));
-          props.onBlur?.(event);
-        }}
-        onChange={(event) => {
-          if (nativeError) setNativeError(validationMessage(event.currentTarget));
-          props.onChange?.(event);
-        }}
-      />
-      {shownError && (
-        <small id={`${id}-error`} className="error-text">
-          {shownError}
-        </small>
-      )}
-    </label>
+    <TextInput
+      {...props}
+      id={id}
+      label={label}
+      aria-label={props["aria-label"] ?? label}
+      className="field"
+      classNames={{ input: props.className }}
+      error={shownError || undefined}
+      onInvalid={(event) => {
+        setNativeError(validationMessage(event.currentTarget));
+        props.onInvalid?.(event);
+      }}
+      onBlur={(event) => {
+        setNativeError(validationMessage(event.currentTarget));
+        props.onBlur?.(event);
+      }}
+      onChange={(event) => {
+        if (nativeError) setNativeError(validationMessage(event.currentTarget));
+        props.onChange?.(event);
+      }}
+    />
   );
 }
 export function ErrorNotice({
@@ -53,7 +48,7 @@ export function ErrorNotice({
 }) {
   if (!error) return null;
   return (
-    <div className="notice error" role="alert">
+    <Alert color="red" variant="light" className="notice" role="alert">
       <strong>{error instanceof Error ? error.message : String(error)}</strong>
       {error instanceof ApiError && error.fields.length > 0 && (
         <ul>
@@ -65,11 +60,11 @@ export function ErrorNotice({
         </ul>
       )}
       {retry && (
-        <button className="text-button" onClick={retry}>
+        <Button variant="subtle" className="text-button" onClick={retry}>
           Try again
-        </button>
+        </Button>
       )}
-    </div>
+    </Alert>
   );
 }
 export function Empty({
@@ -102,43 +97,21 @@ export function Modal({
   wide?: boolean;
   dismissible?: boolean;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
-  useEffect(() => {
-    const dialog = ref.current!;
-    const previous = document.activeElement as HTMLElement;
-    dialog.showModal();
-    return () => {
-      dialog.close();
-      previous?.focus();
-    };
-  }, []);
   return (
-    <dialog
-      ref={ref}
-      aria-labelledby={titleId}
-      className={wide ? "modal wide" : "modal"}
-      onCancel={(e) => {
-        e.preventDefault();
-        if (dismissible) close();
-      }}
-      onClick={(e) => {
-        if (dismissible && e.target === e.currentTarget) close();
-      }}
+    <MantineModal
+      opened
+      onClose={close}
+      title={title}
+      size={wide ? 880 : 520}
+      centered
+      closeOnEscape={dismissible}
+      closeOnClickOutside={dismissible}
+      closeButtonProps={{ "aria-label": "Close dialog", disabled: !dismissible }}
+      classNames={{ content: "modal", body: "modal-content", header: "modal-header", title: "modal-title" }}
+      overlayProps={{ backgroundOpacity: 0.35, blur: 2 }}
     >
-      <header>
-        <h2 id={titleId}>{title}</h2>
-        <button
-          className="icon-button"
-          disabled={!dismissible}
-          aria-label="Close dialog"
-          onClick={close}
-        >
-          ×
-        </button>
-      </header>
       {children}
-    </dialog>
+    </MantineModal>
   );
 }
 export function Confirm({
@@ -176,11 +149,11 @@ export function Confirm({
         <ErrorNotice error={error} />
       </div>
       <footer>
-        <button onClick={close} disabled={busy || !dismissible}>
+        <Button onClick={close} disabled={busy || !dismissible}>
           Cancel
-        </button>
-        <button
-          className={destructive ? "danger" : "primary"}
+        </Button>
+        <Button
+          variant="filled" color={destructive ? "red" : undefined} loading={busy}
           disabled={busy}
           onClick={async () => {
             setBusy(true);
@@ -196,7 +169,7 @@ export function Confirm({
           }}
         >
           {busy ? "Working…" : label}
-        </button>
+        </Button>
       </footer>
     </Modal>
   );
@@ -211,7 +184,7 @@ export function Scope({
   label?: string;
 }) {
   return (
-    <select
+    <NativeSelect
       aria-label={label}
       value={value}
       onChange={(e) => change(e.target.value)}
@@ -220,7 +193,7 @@ export function Scope({
       <option value="last-month">Last month</option>
       <option value="year">This financial year</option>
       <option value="all">All dates</option>
-    </select>
+    </NativeSelect>
   );
 }
 export function NavigationIcon({ name }: { name: string }) {

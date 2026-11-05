@@ -16,10 +16,10 @@ for (const width of [1440, 390]) {
     await pan.fill("wrong");
     await pan.blur();
     await expect(pan).toHaveAttribute("aria-invalid", "true");
-    await expect(page.getByLabel("PAN", { exact: true }).locator("..").locator(".error-text")).toContainText("ABCDE1234F");
+    await expect(pan).toHaveAccessibleDescription(/ABCDE1234F/);
     await gstin.fill("wrong");
     await gstin.blur();
-    await expect(page.getByLabel("GSTIN", { exact: true }).locator("..").locator(".error-text")).toContainText("15-character GSTIN");
+    await expect(gstin).toHaveAccessibleDescription(/15-character GSTIN/);
     await rate.fill("101");
     await rate.blur();
     await expect(rate).toHaveAttribute("aria-invalid", "true");
@@ -35,9 +35,9 @@ for (const width of [1440, 390]) {
     await pan.fill("ABCDE1234F");
     await gstin.fill("27ABCDE1234F1Z5");
     await rate.fill("18");
-    await expect(pan).toHaveAttribute("aria-invalid", "false");
-    await expect(gstin).toHaveAttribute("aria-invalid", "false");
-    await expect(rate).toHaveAttribute("aria-invalid", "false");
+    await expect(pan).not.toHaveAttribute("aria-invalid", "true");
+    await expect(gstin).not.toHaveAttribute("aria-invalid", "true");
+    await expect(rate).not.toHaveAttribute("aria-invalid", "true");
 
     await page.route("**/api/v1/tax-profile", (route) => route.request().method() === "PUT"
       ? route.fulfill({ status: 422, json: {
@@ -45,7 +45,7 @@ for (const width of [1440, 390]) {
         errors: [{ path: "gst.gstin", message: "Check this GSTIN and save again." }],
       } }) : route.continue());
     await save.click();
-    await expect(page.getByLabel("GSTIN", { exact: true }).locator("..").locator(".error-text")).toHaveText("Check this GSTIN and save again.");
+    await expect(gstin).toHaveAccessibleDescription("Check this GSTIN and save again.");
     await expect(gstin).toBeFocused();
     await expect(page.getByRole("status")).toBeEmpty();
     await expect(page.getByRole("button", { name: "Try again", exact: true })).toHaveCount(0);
@@ -62,9 +62,9 @@ for (const width of [1440, 390]) {
     const country = page.getByLabel("Country code", { exact: true });
     await country.fill("India");
     await country.blur();
-    await expect(page.getByLabel("Country code", { exact: true }).locator("..").locator(".error-text")).toContainText("two-letter uppercase country code");
+    await expect(country).toHaveAccessibleDescription(/two-letter uppercase country code/);
     await country.fill("IN");
-    await expect(country).toHaveAttribute("aria-invalid", "false");
+    await expect(country).not.toHaveAttribute("aria-invalid", "true");
     await page.route("**/api/v1/tax-profile", (route) => route.request().method() === "PUT"
       ? route.fulfill({ status: 503, json: { code: "DATABASE_UNAVAILABLE", message: "Database is unavailable. Save again when connected." } })
       : route.continue());
@@ -79,7 +79,7 @@ for (const width of [1440, 390]) {
     await rate.fill("100.00001");
     await rate.blur();
     await expect(page.getByRole("status")).toBeEmpty();
-    await expect(page.locator(".error-text")).not.toContainText(/\^|\$|pattern|regex/i);
+    await expect(rate).not.toHaveAccessibleDescription(/\^|\$|pattern|regex/i);
     await page.getByLabel("GST registered", { exact: true }).uncheck();
     await save.click();
     await expect(page.getByRole("status")).toHaveText("Billing and tax profiles saved.");
