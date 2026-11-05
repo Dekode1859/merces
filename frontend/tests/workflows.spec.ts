@@ -308,7 +308,7 @@ test("mobile layout, long client names, modal focus and empty auth remain usable
   ).toBeTruthy();
   await page
     .getByRole("dialog")
-    .getByRole("button", { name: "Close dialog" })
+    .getByRole("button", { name: "Close invoice preview" })
     .click();
   await page.getByRole("link", { name: "Clients", exact: true }).click();
   await page.getByRole("button", { name: "+ New client" }).click();
@@ -355,9 +355,9 @@ test("GST validation, decimal totals and invoice-only overrides follow the API c
     .fill("Professional services");
   await page.getByLabel("Rate", { exact: true }).fill("1000");
   await page.getByRole("button", { name: "Review invoice" }).click();
-  await page
-    .getByRole("button", { name: "Finalize invoice", exact: true })
-    .click();
+  await expect(page.getByRole("button", { name: "Finalize invoice", exact: true })).toBeDisabled();
+  await expect(page.getByRole("dialog").getByRole("alert")).toContainText("SAC");
+  await page.getByRole("button", { name: "Fix invoice details", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByLabel("SAC code")).toHaveAttribute(
     "aria-invalid",
@@ -387,7 +387,7 @@ test("GST validation, decimal totals and invoice-only overrides follow the API c
   await expect(preview.getByText("₹1,180.00")).toBeVisible();
   await expect(preview.getByText("invoice-only@example.com")).toBeVisible();
   await expect(preview.getByText("₹90.00")).toHaveCount(2);
-  await preview.getByRole("button", { name: "Close dialog" }).click();
+  await preview.getByRole("button", { name: "Close invoice preview" }).click();
   // Leave shared local test account defaults ready for the remaining scenarios.
   expect(
     (await request.put("/api/v1/tax-profile", { data: {} })).ok(),

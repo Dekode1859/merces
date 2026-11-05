@@ -88,7 +88,7 @@ uv run ruff check .
 uv run ruff format --check .
 ```
 
-The PostgreSQL integration suite is independent: configure `.env` as described in the backend guide, then run `uv run --env-file .env pytest -q --tb=short`. Missing PostgreSQL configuration fails explicitly; those tests never silently select SQLite.
+The PostgreSQL integration suite is opt-in: configure `TEST_DATABASE_URL` in `.env` as described in the backend guide, then run `uv run --env-file .env pytest -q --tb=short`. Without it, SQL-dependent tests report explicit skips; they never silently select SQLite. These skips do not verify PostgreSQL behavior.
 
 For browser tests, launch a dedicated local test workspace, then from `frontend/`:
 

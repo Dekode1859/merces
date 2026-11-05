@@ -1,4 +1,14 @@
-import type { TaxProfileInput } from "./contracts";
+import type { IssuerInput, TaxProfileInput } from "./contracts";
+
+export function billingProfileErrors(issuer: IssuerInput | null | undefined) {
+  const errors: Record<string, string> = {};
+  if (!issuer) return { display_name: "Create your billing profile before finalizing." };
+  if (!issuer.display_name?.trim()) errors.display_name = "Enter your billing name.";
+  for (const [key, label] of [["line1", "address line 1"], ["city", "city"], ["country", "country code"]] as const) {
+    if (!issuer.billing_address?.[key]?.trim()) errors[`billing_address.${key}`] = `Enter your billing ${label}.`;
+  }
+  return errors;
+}
 
 const PAN_MESSAGE = "Use 5 uppercase letters, 4 digits, then 1 uppercase letter (for example, ABCDE1234F).";
 const GSTIN_MESSAGE = "Use a 15-character GSTIN, such as 27ABCDE1234F1Z5.";

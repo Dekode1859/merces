@@ -160,7 +160,11 @@ in `SUPABASE_SCHEMA` (default `merces`). The ledger is
 Every user-data table uses `account_id` referencing `accounts.id`. Child tables
 also have composite ownership foreign keys. INR is intrinsic: currency settings,
 inputs, filters, stored currency columns and multi-currency buckets have been
-removed. Summaries expose flat billed/paid/unpaid amounts. Unregistered/no-tax and
+removed. New finalized invoice JSON records carry an immutable `currency: "INR"`
+marker; older INR invoices receive that value in their API representation. This
+keeps the denomination explicit for future currency expansion without enabling
+currency selection, mixed-currency reports, or foreign tax modes today.
+Summaries expose flat billed/paid/unpaid amounts. Unregistered/no-tax and
 domestic GST flows remain supported; no foreign tax modes are implemented.
 JSON validation, decimal amounts and invoice snapshots remain enforced. Deleting a client with invoice history is
 rejected; deleting an unused client clears its reference from drafts. Issued

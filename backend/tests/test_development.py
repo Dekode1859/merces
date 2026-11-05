@@ -195,6 +195,167 @@ def setup(client, h):
     return response.json()["id"]
 
 
+@pytest.mark.parametrize("tax_setup", [None, {}, {"pan": "ABCDE1234F"}])
+def test_non_gst_invoice_needs_no_gst_registration_or_tax_setup(
+    local_runtime, tax_setup
+):
+    h = headers(local_runtime)
+    party = {
+        "display_name": "Independent professional",
+        "billing_address": {"line1": "12 Road", "city": "Delhi", "country": "IN"},
+    }
+    with TestClient(create_app(runtime=local_runtime)) as client:
+        assert (
+            client.put("/api/v1/issuer-profile", headers=h, json=party).status_code
+            == 200
+        )
+        if tax_setup is not None:
+            assert (
+                client.put("/api/v1/tax-profile", headers=h, json=tax_setup).status_code
+                == 200
+            )
+        customer = client.post("/api/v1/clients", headers=h, json=party).json()
+        draft = client.post(
+            "/api/v1/drafts",
+            headers=h,
+            json={
+                "client_id": customer["id"],
+                "line_items": [
+                    {
+                        "description": "Consultation",
+                        "quantity_value": "1",
+                        "unit_rate": "1000",
+                    }
+                ],
+            },
+        ).json()
+        response = client.post(
+            f"/api/v1/drafts/{draft['id']}/finalize",
+            headers={**h, "Idempotency-Key": str(uuid4())},
+            json={"expected_revision": draft["revision"]},
+        )
+        assert response.status_code == 201, response.text
+        invoice = response.json()["invoice"]
+        assert invoice["tax"]["enabled"] is False
+        assert invoice["tax_total"] == "0.00"
+        assert invoice["grand_total"] == "1000.00"
+        assert invoice["issuer_snapshot"]["tax_identifiers"] == {
+            "pan": tax_setup.get("pan") if tax_setup else None,
+            "gstin": None,
+            "tax_registration_type": "unregistered",
+        }
+        assert (
+            client.get(f"/api/v1/invoices/{invoice['id']}/pdf", headers=h).status_code
+            == 200
+        )
+        rejected = client.post(
+            "/api/v1/drafts",
+            headers=h,
+            json={
+                "client_id": customer["id"],
+                "tax": {"enabled": True, "rate": "18", "place_of_supply": "07"},
+                "line_items": [
+                    {
+                        "description": "Consultation",
+                        "quantity_value": "1",
+                        "unit_rate": "1000",
+                        "sac_code": "998311",
+                    }
+                ],
+            },
+        ).json()
+        response = client.post(
+            f"/api/v1/drafts/{rejected['id']}/finalize",
+            headers={**h, "Idempotency-Key": str(uuid4())},
+            json={"expected_revision": rejected["revision"]},
+        )
+        assert response.status_code == 422
+        assert "tax_profile.gst.gstin" in {
+            field["path"] for field in response.json()["errors"]
+        }
+
+
+@pytest.mark.parametrize(
+    "scenario,expected_path",
+    [
+        ("valid", None),
+        ("zero_rate", None),
+        ("no_client", "client_id"),
+        ("no_date", "issue_date"),
+        ("no_lines", "line_items"),
+        ("no_description", "line_items.0.description"),
+        ("zero_quantity", "line_items.0.quantity_value"),
+        ("no_rate", "line_items.0.unit_rate"),
+        ("early_due_date", "due_date"),
+        ("client_address", "client.billing_address.city"),
+        ("gst", "tax_profile.gst.gstin"),
+        ("reverse_charge", "tax.reverse_charge"),
+    ],
+)
+def test_review_readiness_matches_authoritative_finalization(
+    local_runtime, scenario, expected_path
+):
+    h = headers(local_runtime)
+    with TestClient(create_app(runtime=local_runtime)) as client:
+        customer = setup(client, h)
+        line = {
+            "description": "Consultation",
+            "quantity_value": "1",
+            "unit_rate": "100",
+        }
+        body = {"client_id": customer, "issue_date": "2026-11-05", "line_items": [line]}
+        if scenario == "no_client":
+            body["client_id"] = None
+        elif scenario == "no_date":
+            body["issue_date"] = None
+        elif scenario == "no_lines":
+            body["line_items"] = []
+        elif scenario == "no_description":
+            line["description"] = ""
+        elif scenario == "zero_quantity":
+            line["quantity_value"] = "0"
+        elif scenario == "no_rate":
+            line["unit_rate"] = None
+        elif scenario == "zero_rate":
+            line["unit_rate"] = "0"
+        elif scenario == "early_due_date":
+            body["due_date"] = "2026-11-04"
+        elif scenario == "client_address":
+            assert (
+                client.patch(
+                    f"/api/v1/clients/{customer}",
+                    headers=h,
+                    json={"billing_address": {}},
+                ).status_code
+                == 200
+            )
+        elif scenario == "gst":
+            body["tax"] = {"enabled": True}
+        elif scenario == "reverse_charge":
+            body["tax"] = {"enabled": False, "reverse_charge": True}
+        draft = client.post("/api/v1/drafts", headers=h, json=body).json()
+        errors = draft["finalization_errors"]
+        assert client.get("/api/v1/invoices", headers=h).json()["total"] == 0
+        assert (
+            client.get(f"/api/v1/drafts/{draft['id']}", headers=h).json()[
+                "finalization_errors"
+            ]
+            == errors
+        )
+        response = client.post(
+            f"/api/v1/drafts/{draft['id']}/finalize",
+            headers={**h, "Idempotency-Key": str(uuid4())},
+            json={"expected_revision": draft["revision"]},
+        )
+        if expected_path:
+            assert expected_path in {error["path"] for error in errors}
+            assert response.status_code == 422
+            assert response.json()["errors"] == errors
+        else:
+            assert errors == []
+            assert response.status_code == 201, response.text
+
+
 def test_persistent_full_workflow_and_two_account_isolation(local_runtime):
     h = headers(local_runtime)
     other = headers(local_runtime, uuid4())

@@ -86,6 +86,8 @@ GET refreshes current issuer/client data, then applies overrides. Missing refere
 
 Finalization validates the saved revision, calculates totals, increments the issuer/year counter, persists immutable invoice/lines and the idempotent result, and retires the draft in one transaction. Failed validation/storage consumes no number and leaves no partial invoice. Numbers display 001, 002, ... 1000; the default series has no prefix and a 16-digit limit. Both GST and non-GST use the Indian April-March financial year.
 
+Draft responses include read-only `finalization_errors` from the same rules used by finalization. Review uses these field errors to disable issuance and link to billing setup or the relevant invoice fields. This check does not reserve a number or replace final validation: profiles and revisions can change before confirmation.
+
 Use a new Idempotency-Key for each new finalize/copy intent. Same account/key/operation/resource/payload replays the original committed result. Changed commands conflict with IDEMPOTENCY_KEY_REUSED. Failed transactions reserve no key. Finalize replay preserves the original response; GET the invoice for its current payment state.
 
 Copying an invoice creates an independent draft with historical reusable values as sparse overrides, today's issue date in the account timezone, the previous due-date interval and new line IDs. Restore an archived client before selecting it for a new draft.
@@ -96,7 +98,7 @@ Quantities, rates and money are decimal strings; floats are rejected. Quantity s
 
 All amounts use INR with two decimal places. Currency selection and foreign tax modes are not supported. Summary dates filter invoice issue date, while paid/unpaid reflects current user-recorded state. Summaries default to month-to-date in the account timezone; invoice lists default to all dates. Services billed means line count, not a service catalog.
 
-Unregistered invoices and a bounded domestic GST data/calculation mode are implemented. Enabled GST requires registered issuer particulars/GSTIN, rate, Indian addresses, place of supply and line SAC. PAN/GSTIN are format-checked, not government-verified. This is not a tax-compliance certification. E-invoicing/IRN, export/SEZ subtypes, cess, statutory void/correction and other detailed compliance policies remain outside the accepted baseline and need separate decisions before relying on those use cases.
+Unregistered invoices and a bounded domestic GST data/calculation mode are implemented. With GST disabled, finalization does not require a tax-profile record, GST registration, GSTIN or PAN. Optional saved PAN details are included in the historical snapshot. Enabled GST requires registered issuer particulars/GSTIN, rate, Indian addresses, place of supply and line SAC. PAN/GSTIN are format-checked, not government-verified or KYC-verified. This is not a tax-compliance certification. E-invoicing/IRN, export/SEZ subtypes, cess, statutory void/correction and other detailed compliance policies remain outside the accepted baseline and need separate decisions before relying on those use cases.
 
 The standard-v1/version-1 PDF renderer embeds branding, wraps text, repeats headings and paginates. It reads immutable invoice facts; PDFs are not stored. Failed export leaves the invoice unchanged. Data/visual equivalence is intended; byte-for-byte determinism is not promised. Latin typography was verified; complex-script shaping has not been validated.
 
@@ -137,7 +139,9 @@ see [the workflow guide](workflows/README.md). Run it after pytest with
 `uv run --env-file .env python -m workflows.run`. It needs only local
 PostgreSQL and the development dependencies; a hosted auth account is not needed.
 
-Set `TEST_DATABASE_URL` in the shared ignored `.env` to a local PostgreSQL LOGIN/CREATEDB role (see `.env.example`). Each integration test creates/drops only its own randomly named merces_test_* database and applies real migrations. Missing configuration fails explicitly, with no skipped persistence checks or in-memory fallback.
+SQL integration tests are opt-in. Set `TEST_DATABASE_URL` in the shared ignored `.env` to a local PostgreSQL LOGIN/CREATEDB role (see `.env.example`). Each integration test creates/drops only its own randomly named merces_test_* database and applies real migrations. When the variable is absent, SQL-dependent tests explicitly skip; they do not select SQLite or establish PostgreSQL acceptance. A configured but unavailable database still fails.
+
+Runtime Supabase REST does not require SQL connectivity. Apply initialization and subsequent SQL manually to the intended Supabase instance while automated migration execution is deferred. The migration command remains available: without `DATABASE_URL` it reports that no SQL ran and exits; with an explicit URL it executes the existing migrations. Startup never runs migrations automatically.
 
 ~~~powershell
 uv run --env-file .env pytest -q --tb=short

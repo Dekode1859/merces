@@ -19,7 +19,12 @@ from app.invoices.schemas import (
     LineInput,
 )
 from app.profiles.schemas import IssuerInput
-from app.workspace.schemas import ClientInput, ClientPatch, SettingsPatch
+from app.workspace.schemas import (
+    ClientInput,
+    ClientPatch,
+    SettingsPatch,
+    TaxProfileInput,
+)
 
 
 def tax_defaults(profile):
@@ -103,7 +108,7 @@ class InvoiceService:
             else row["data"]["tax"]
         )
         lines, totals = calculate(row["line_items"], tax, gstin[:2] if gstin else None)
-        return {
+        draft = {
             **{
                 key: value
                 for key, value in row["data"].items()
@@ -124,6 +129,10 @@ class InvoiceService:
             "updated_at": row["updated_at"],
             "last_autosaved_at": row["updated_at"],
         }
+        draft["finalization_errors"] = InvoiceService.finalization_errors(
+            draft, tax_profile
+        )
+        return draft
 
     def create_draft(self, account, body: DraftInput):
         with self.repository.transaction() as transaction:
@@ -208,7 +217,7 @@ class InvoiceService:
             }
 
     @staticmethod
-    def validate_finalization(draft, tax_profile):
+    def finalization_errors(draft, tax_profile):
         errors = []
 
         def required(path, valid, message):
@@ -219,7 +228,6 @@ class InvoiceService:
             "issuer_profile_id", draft["resolved_issuer"], "Set up the seller profile."
         )
         required("client_id", draft["resolved_client"], "Select a saved client.")
-        required("tax_profile", tax_profile, "Configure the issuer's tax profile.")
         required("issue_date", draft["issue_date"], "Enter an issue date.")
         for party in ("issuer", "client"):
             data = draft[f"resolved_{party}"]
@@ -302,6 +310,11 @@ class InvoiceService:
                     message="Reverse charge requires enabled tax.",
                 )
             )
+        return errors
+
+    @staticmethod
+    def validate_finalization(draft, tax_profile):
+        errors = InvoiceService.finalization_errors(draft, tax_profile)
         if errors:
             raise ApiError(
                 422,
@@ -361,7 +374,11 @@ class InvoiceService:
                 )
             seller = draft["resolved_issuer"]
             client = draft["resolved_client"]
-            tax_data = tax_profile["data"]
+            tax_data = (
+                tax_profile["data"]
+                if tax_profile
+                else TaxProfileInput().model_dump(mode="json")
+            )
             invoice = {
                 **{
                     name: draft[name]

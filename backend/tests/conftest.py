@@ -135,7 +135,9 @@ def identity_provider():
 def database_url(request, database_schema):
     admin_url = os.environ.get("TEST_DATABASE_URL")
     if not admin_url:
-        pytest.fail("Set TEST_DATABASE_URL to a local PostgreSQL admin connection.")
+        pytest.skip(
+            "SQL integration is opt-in: set TEST_DATABASE_URL to a local test database."
+        )
     name = f"merces_test_{uuid4().hex}"
     with psycopg.connect(admin_url, autocommit=True, connect_timeout=5) as connection:
         connection.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))

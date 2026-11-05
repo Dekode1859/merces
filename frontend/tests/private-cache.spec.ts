@@ -71,6 +71,7 @@ test("an old session's authorization failure cannot log out a new account", asyn
   await page.getByLabel("Search clients", { exact: true }).fill("old-session");
   await requested;
   await page.getByRole("button", { name: "Log out" }).click();
+  await page.getByRole("menuitem", { name: "Log out", exact: true }).click();
   principal = "B";
   // Keep this document and its old request alive while entering the login route.
   await page.evaluate(() => { location.hash = "/login"; });

@@ -13,6 +13,41 @@ async function login(page: Page, user: "alice" | "bob") {
   await expect(page.getByRole("heading", { name: /^Hello/ })).toBeVisible();
 }
 
+test("logout menu revokes this device or all Merces devices without affecting another account", async ({ browser }) => {
+  const baseURL = process.env.MERCES_WEB_URL || "http://127.0.0.1:5173";
+  const contexts = await Promise.all([browser.newContext({ baseURL }), browser.newContext({ baseURL }), browser.newContext({ baseURL })]);
+  try {
+    const [first, second, other] = await Promise.all(contexts.map((context) => context.newPage()));
+    await login(first, "alice");
+    await login(second, "alice");
+    await login(other, "bob");
+    await first.getByRole("link", { name: "Settings", exact: true }).click();
+    await chooseOption(first.getByRole("combobox", { name: "Theme", exact: true }), "Dark");
+    await first.getByRole("button", { name: "Save settings", exact: true }).click();
+    await expect(first.locator("html")).toHaveAttribute("data-mantine-color-scheme", "dark");
+    await expect(other.locator("html")).toHaveAttribute("data-mantine-color-scheme", "light");
+    await first.getByRole("button", { name: "Log out", exact: true }).click();
+    await expect(first.getByRole("menuitem", { name: "Log out of all devices", exact: true })).toBeVisible();
+    await first.getByRole("menuitem", { name: "Log out", exact: true }).click();
+    await expect(first).toHaveURL(/\/#\/$/);
+    await expect(first.locator("html")).toHaveAttribute("data-mantine-color-scheme", "light");
+    expect((await first.request.get("/api/v1/me")).status()).toBe(401);
+    expect((await second.request.get("/api/v1/me")).status()).toBe(200);
+    expect((await other.request.get("/api/v1/me")).status()).toBe(200);
+    await login(first, "alice");
+    await first.getByRole("button", { name: "Log out", exact: true }).click();
+    await first.getByRole("menuitem", { name: "Log out of all devices", exact: true }).click();
+    await expect(first).toHaveURL(/\/#\/$/);
+    expect((await first.request.get("/api/v1/me")).status()).toBe(401);
+    expect((await second.request.get("/api/v1/me")).status()).toBe(401);
+    expect((await other.request.get("/api/v1/me")).status()).toBe(200);
+    await second.reload();
+    await expect(second.getByRole("button", { name: "Log out", exact: true })).not.toBeVisible();
+    await login(first, "bob");
+    await expect(first.locator("html")).toHaveAttribute("data-mantine-color-scheme", "light");
+  } finally { await Promise.all(contexts.map((context) => context.close())); }
+});
+
 test("OIDC redirects, durable session, scoped data, CSRF and logout across tabs", async ({ page, context }) => {
   await login(page, "alice");
   await expect(page.getByRole("heading", { name: "Hello, Alice." })).toBeVisible();
@@ -44,6 +79,7 @@ test("OIDC redirects, durable session, scoped data, CSRF and logout across tabs"
   await other.goto("/#/clients");
   await expect(other.getByRole("button", { name: title, exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Log out", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Log out", exact: true }).click();
   await expect(page).toHaveURL(/\/#\/$/);
   await expect(page.getByRole("button", { name: "Log out", exact: true })).not.toBeVisible();
   await expect(other.getByRole("button", { name: title, exact: true })).not.toBeVisible();
@@ -59,6 +95,7 @@ test("OIDC redirects, durable session, scoped data, CSRF and logout across tabs"
   await expect(page.getByRole("button", { name: title, exact: true })).not.toBeVisible();
   expect((await page.request.get(`/api/v1/clients/${client.id}`)).status()).toBe(404);
   await page.getByRole("button", { name: "Log out", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Log out", exact: true }).click();
   await expect(page).toHaveURL(/\/#\/$/);
   await login(page, "alice");
   expect((await (await page.request.get("/api/v1/me")).json()).id).toBe(me.id);
@@ -85,6 +122,7 @@ test("personalized OIDC workspace supports the client and invoice lifecycle", as
   await expect(page.locator(".mobile-account")).toHaveText(name);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.getByRole("button", { name: "Log out", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Log out", exact: true }).click();
   await expect(page.getByRole("link", { name: "Log in", exact: true })).toBeVisible();
   await login(page, "alice");
   await expect(page.getByRole("heading", { name: `Hello, ${name}.` })).toBeVisible();
