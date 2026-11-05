@@ -355,9 +355,9 @@ test("GST validation, decimal totals and invoice-only overrides follow the API c
     .fill("Professional services");
   await page.getByLabel("Rate", { exact: true }).fill("1000");
   await page.getByRole("button", { name: "Review invoice" }).click();
-  await page
-    .getByRole("button", { name: "Finalize invoice", exact: true })
-    .click();
+  await expect(page.getByRole("button", { name: "Finalize invoice", exact: true })).toBeDisabled();
+  await expect(page.getByRole("dialog").getByRole("alert")).toContainText("SAC");
+  await page.getByRole("button", { name: "Fix invoice details", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByLabel("SAC code")).toHaveAttribute(
     "aria-invalid",

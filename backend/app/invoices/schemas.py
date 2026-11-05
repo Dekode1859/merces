@@ -4,6 +4,7 @@ from uuid import UUID
 
 from pydantic import Field, StrictBool
 
+from app.errors import FieldError
 from app.profiles.schemas import (
     BillingAddress,
     Branding,
@@ -79,6 +80,7 @@ class DraftPatch(DraftInput):
 
 
 class Draft(DraftInput, Totals):
+    finalization_errors: list[FieldError]
     id: UUID
     account_id: UUID
     issuer_profile_id: UUID | None

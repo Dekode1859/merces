@@ -86,6 +86,8 @@ GET refreshes current issuer/client data, then applies overrides. Missing refere
 
 Finalization validates the saved revision, calculates totals, increments the issuer/year counter, persists immutable invoice/lines and the idempotent result, and retires the draft in one transaction. Failed validation/storage consumes no number and leaves no partial invoice. Numbers display 001, 002, ... 1000; the default series has no prefix and a 16-digit limit. Both GST and non-GST use the Indian April-March financial year.
 
+Draft responses include read-only `finalization_errors` from the same rules used by finalization. Review uses these field errors to disable issuance and link to billing setup or the relevant invoice fields. This check does not reserve a number or replace final validation: profiles and revisions can change before confirmation.
+
 Use a new Idempotency-Key for each new finalize/copy intent. Same account/key/operation/resource/payload replays the original committed result. Changed commands conflict with IDEMPOTENCY_KEY_REUSED. Failed transactions reserve no key. Finalize replay preserves the original response; GET the invoice for its current payment state.
 
 Copying an invoice creates an independent draft with historical reusable values as sparse overrides, today's issue date in the account timezone, the previous due-date interval and new line IDs. Restore an archived client before selecting it for a new draft.

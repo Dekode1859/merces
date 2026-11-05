@@ -35,7 +35,7 @@ for (const width of [1440, 390]) {
       await page.route(`**/drafts/${draft.id}`, async (route) => {
         const response = await route.fetch();
         const body = await response.json();
-        await route.fulfill({ response, json: absent ? { ...body, resolved_issuer: null } : body });
+        await route.fulfill({ response, json: absent ? { ...body, resolved_issuer: null, finalization_errors: [...body.finalization_errors, { path: "issuer_profile_id", code: "REQUIRED", message: "Set up the seller profile." }] } : body });
       });
       await page.route("**/issuer-profile", async (route) => {
         if (route.request().method() === "GET" && absent)
@@ -103,6 +103,33 @@ test("non-GST finalization is available without a saved tax profile", async ({ p
   await expect(page.getByRole("dialog").getByRole("alert")).toHaveCount(0);
   await page.getByRole("button", { name: "Finalize invoice", exact: true }).click();
   await expect(page.getByRole("button", { name: "Download PDF", exact: true })).toBeVisible();
+});
+
+for (const field of [
+  { label: "Description", invalid: "", valid: "Consultation", message: "description" },
+  { label: "Quantity", invalid: "0", valid: "1", message: "quantity / hours" },
+  { label: "Rate", invalid: "", valid: "0", message: "rate" },
+  { label: "Due date", invalid: "2026-11-04", valid: "2026-11-05", message: "due date" },
+]) test(`review blocks invalid ${field.label} before any issuance request`, async ({ page, request }) => {
+  const { draft } = await seed(request);
+  await open(page, draft.id);
+  await page.getByLabel("Issue date", { exact: true }).fill("2026-11-05");
+  await page.getByLabel(field.label, { exact: true }).fill(field.invalid);
+  await page.getByRole("button", { name: "Save draft", exact: true }).click();
+  await expect(page.getByRole("status")).toHaveText("Saved");
+  let commands = 0;
+  page.on("request", (request) => { if (request.url().endsWith("/finalize")) commands++; });
+  await page.getByRole("button", { name: "Review invoice", exact: false }).click();
+  await expect(page.getByRole("button", { name: "Finalize invoice", exact: true })).toBeDisabled();
+  await expect(page.getByRole("dialog").getByRole("alert")).toContainText(field.message);
+  expect(commands).toBe(0);
+  await page.getByRole("button", { name: "Fix invoice details", exact: true }).click();
+  await expect(page.getByLabel(field.label, { exact: true })).toHaveAttribute("aria-invalid", "true");
+  await page.getByLabel(field.label, { exact: true }).fill(field.valid);
+  await page.getByRole("button", { name: "Save draft", exact: true }).click();
+  await expect(page.getByRole("status")).toHaveText("Saved");
+  await page.getByRole("button", { name: "Review invoice", exact: false }).click();
+  await expect(page.getByRole("button", { name: "Finalize invoice", exact: true })).toBeEnabled();
 });
 
 test("unregistered users can explicitly turn off GST instead of entering a GSTIN", async ({ page, request }) => {

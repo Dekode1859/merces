@@ -1,4 +1,4 @@
-import { ActionIcon } from "@mantine/core";
+import { ActionIcon, Menu, useMantineColorScheme } from "@mantine/core";
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { privateCache } from "./private-cache";
@@ -22,6 +22,7 @@ function path() {
   return location.hash.slice(1).split("?")[0] || "/";
 }
 function App() {
+  const { setColorScheme } = useMantineColorScheme();
   const [route, setRoute] = useState(path),
     [signedIn, setSignedIn] = useState(
       () => !OIDC_MODE && sessionStorage.getItem("merces-session") === "active",
@@ -48,11 +49,19 @@ function App() {
     [working, setWorking] = useState(false);
   const dirty = useRef(false),
     activeRoute = useRef(route),
-    activeAccount = useRef<string | null>(null);
+    activeAccount = useRef<string | null>(null),
+    logoutAllIntent = useRef(false);
+  useEffect(() => {
+    const scheme = preferences.ui_preferences?.theme ?? "system";
+    setColorScheme(scheme === "system" ? "auto" : scheme);
+  }, [preferences.ui_preferences?.theme, setColorScheme]);
   function navigate(next: string) {
     location.hash = next;
   }
   function endSession() {
+    history.replaceState(null, "", "#/");
+    activeRoute.current = "/";
+    setRoute("/");
     resetSession();
     privateCache.reset();
     sessionStorage.removeItem("merces-session");
@@ -70,13 +79,13 @@ function App() {
     setClientForm(null);
     setError(null);
     setAuthError(null);
-    navigate("/");
   }
-  async function logout() {
+  async function logout(all = false) {
+    logoutAllIntent.current = all;
     if (!OIDC_MODE) { endSession(); return; }
     setAuthBusy(true);
     try {
-      await signOut();
+      await signOut(all);
       endSession();
       setLogoutFailed(false);
     } catch (e) {
@@ -200,7 +209,7 @@ function App() {
     if (route === "/login" || route === "/signup" || route === "/otp")
       return (
         <>
-        <ErrorNotice error={authError ?? error} retry={() => logoutFailed ? void logout() : setAuthAttempt((v) => v + 1)} />
+        <ErrorNotice error={authError ?? error} retry={() => logoutFailed ? void logout(logoutAllIntent.current) : setAuthAttempt((v) => v + 1)} />
         <Auth
           key={route}
           mode={route.slice(1) as "login" | "signup" | "otp"}
@@ -278,21 +287,19 @@ function App() {
                 <strong>{name || email || "Your account"}</strong>
                 {name && email && <small>{email}</small>}
               </div>
-              <ActionIcon variant="subtle"
-                className="icon-button"
-                aria-label="Log out"
-                disabled={authBusy}
-                onClick={() => {
-                  if (
-                    dirty.current &&
-                    !window.confirm("Log out with unsaved changes?")
-                  )
-                    return;
-                  void logout();
-                }}
-              >
-                ↪
-              </ActionIcon>
+              <Menu position="top-end" withinPortal>
+                <Menu.Target>
+                  <ActionIcon variant="subtle" className="icon-button" aria-label="Log out" disabled={authBusy}>↪</ActionIcon>
+                </Menu.Target>
+                <Menu.Dropdown>
+                  <Menu.Item onClick={() => {
+                    if (!dirty.current || window.confirm("Log out with unsaved changes?")) void logout();
+                  }}>Log out</Menu.Item>
+                  {OIDC_MODE && <Menu.Item onClick={() => {
+                    if (!dirty.current || window.confirm("Log out of all devices with unsaved changes?")) void logout(true);
+                  }}>Log out of all devices</Menu.Item>}
+                </Menu.Dropdown>
+              </Menu>
             </div>
           </div>
         </aside>

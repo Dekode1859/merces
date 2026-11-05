@@ -10,6 +10,7 @@ import type {
   IssuerInput,
   ClientInput,
   TaxProfile,
+  FieldError,
 } from "./contracts";
 import { api, ApiError, assetUrl } from "./api";
 import { ClientFields, ClientForm, PartyFields, PaymentFields } from "./Profiles";
@@ -85,7 +86,7 @@ export function Editor({
     [error, setError] = useState<unknown>(),
     [status, setStatus] = useState(initial ? "Saved" : "Not saved"),
     [review, setReview] = useState(false),
-    [billingIssues, setBillingIssues] = useState<string[]>([]),
+    [reviewErrors, setReviewErrors] = useState<Array<Pick<FieldError, "path" | "message">>>([]),
     [reviewLoading, setReviewLoading] = useState(false),
     [setupLoading, setSetupLoading] = useState(false),
     [createClient, setCreateClient] = useState(false),
@@ -340,21 +341,16 @@ export function Editor({
       let latest = await saveAll();
       if (!latest) return;
       latest = await api.draft(latest.id, true);
-      const issues = Object.values(billingProfileErrors(latest.resolved_issuer));
       try {
         const tax = await api.tax(true);
         setTaxProfile(tax);
         setIssuerState(tax.gst?.gstin?.slice(0, 2));
-        if (latest.tax.enabled && (!tax.gst?.registered || !tax.gst.gstin))
-          issues.push("Add your GST registration and GSTIN to the billing profile.");
       } catch (error) {
         if (!(error instanceof ApiError && error.code.endsWith("NOT_FOUND"))) throw error;
         setIssuerState(undefined);
         setTaxProfile(null);
-        if (latest.tax.enabled)
-          issues.push("GST is enabled for this invoice. Add GST registration and GSTIN, or turn GST off.");
       }
-      setBillingIssues(issues);
+      setReviewErrors(latest.finalization_errors);
       const input = draftInput(latest);
       server.current = latest;
       saved.current = input;
@@ -373,6 +369,25 @@ export function Editor({
       profile(latest.id);
     } catch (error) { setError(error); }
     finally { setSetupLoading(false); }
+  }
+  const billingIssues = reviewErrors.filter((field) => /^(issuer|tax_profile)/.test(field.path));
+  function fixInvoiceDetails() {
+    setError(new ApiError("Complete the required invoice details.", "FINALIZATION_BLOCKED", reviewErrors));
+    setReview(false);
+    requestAnimationFrame(() => {
+      const field = document.querySelector<HTMLElement>('[aria-invalid="true"]');
+      const details = field?.closest("details");
+      if (details) details.open = true;
+      field?.focus();
+      field?.scrollIntoView({ block: "center" });
+    });
+  }
+  function errorLabel(path: string) {
+    const parts = path.split(".");
+    const group = parts[0] === "line_items" && parts.length > 1 ? `Service ${Number(parts[1]) + 1}`
+      : /^(issuer|tax_profile)/.test(path) ? "Billing profile" : path.startsWith("client") ? "Client" : "Invoice";
+    const labels: Record<string, string> = { line1: "address line 1", city: "city", country: "country", display_name: "name", issue_date: "issue date", due_date: "due date", quantity_value: "quantity / hours", unit_rate: "rate", description: "description", sac_code: "SAC", rate: "GST rate", place_of_supply: "place of supply", gstin: "GSTIN", reverse_charge: "reverse charge" };
+    return `${group}${labels[parts.at(-1)!] ? ` · ${labels[parts.at(-1)!]}` : ""}`;
   }
   return (
     <>
@@ -645,7 +660,7 @@ export function Editor({
             <h2>Tax & notes</h2>
             <Checkbox className="check" label="Include GST"
                 checked={tax.enabled ?? false}
-                onChange={(e) => taxEdit({ enabled: e.target.checked })}
+                onChange={(e) => taxEdit({ enabled: e.target.checked, ...(!e.target.checked ? { reverse_charge: false } : {}) })}
               />
             {tax.enabled && (
               <div className="form-grid">
@@ -786,7 +801,7 @@ export function Editor({
         <Confirm
           title="Finalize this invoice?"
           dismissible={!pending}
-          disabled={!pending && (billingIssues.length > 0 || setupLoading)}
+          disabled={!pending && (reviewErrors.length > 0 || setupLoading)}
           wide
           label={pending ? "Check finalization" : "Finalize invoice"}
           close={() => {
@@ -831,7 +846,7 @@ export function Editor({
               setPending(false);
               if (e instanceof ApiError && e.code === "FINALIZATION_BLOCKED"
                 && e.fields.some((field) => /^(issuer|tax_profile)/.test(field.path))) {
-                setBillingIssues(e.fields.filter((field) => /^(issuer|tax_profile)/.test(field.path)).map((field) => field.message));
+                setReviewErrors(e.fields);
                 await continueSetup();
                 throw e;
               }
@@ -842,10 +857,11 @@ export function Editor({
             }
           }}
         >
-          {billingIssues.length > 0 && !pending && <Alert color="yellow" title="Complete your billing profile" role="alert">
-            <ul>{billingIssues.map((issue) => <li key={issue}>{issue}</li>)}</ul>
+          {reviewErrors.length > 0 && !pending && <Alert color="yellow" title={billingIssues.length === reviewErrors.length ? "Complete your billing profile" : "Complete required invoice details"} role="alert">
+            <ul>{reviewErrors.map((issue) => <li key={`${issue.path}:${issue.message}`}><strong>{errorLabel(issue.path)}:</strong> {issue.message}</li>)}</ul>
             <div className="actions">
-            <Button loading={setupLoading} onClick={() => void continueSetup()}>Complete billing profile</Button>
+            {billingIssues.length > 0 && <Button loading={setupLoading} onClick={() => void continueSetup()}>Complete billing profile</Button>}
+            {billingIssues.length < reviewErrors.length && <Button onClick={fixInvoiceDetails}>Fix invoice details</Button>}
             {body.tax?.enabled && (!taxProfile?.gst?.registered || !taxProfile.gst.gstin) && <Button variant="subtle"
               onClick={() => { taxEdit({ enabled: false, rate: null, reverse_charge: false, place_of_supply: null }); setReview(false); }}>
               Use non-GST invoice

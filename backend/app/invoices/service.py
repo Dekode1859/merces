@@ -108,7 +108,7 @@ class InvoiceService:
             else row["data"]["tax"]
         )
         lines, totals = calculate(row["line_items"], tax, gstin[:2] if gstin else None)
-        return {
+        draft = {
             **{
                 key: value
                 for key, value in row["data"].items()
@@ -129,6 +129,10 @@ class InvoiceService:
             "updated_at": row["updated_at"],
             "last_autosaved_at": row["updated_at"],
         }
+        draft["finalization_errors"] = InvoiceService.finalization_errors(
+            draft, tax_profile
+        )
+        return draft
 
     def create_draft(self, account, body: DraftInput):
         with self.repository.transaction() as transaction:
@@ -213,7 +217,7 @@ class InvoiceService:
             }
 
     @staticmethod
-    def validate_finalization(draft, tax_profile):
+    def finalization_errors(draft, tax_profile):
         errors = []
 
         def required(path, valid, message):
@@ -306,6 +310,11 @@ class InvoiceService:
                     message="Reverse charge requires enabled tax.",
                 )
             )
+        return errors
+
+    @staticmethod
+    def validate_finalization(draft, tax_profile):
+        errors = InvoiceService.finalization_errors(draft, tax_profile)
         if errors:
             raise ApiError(
                 422,

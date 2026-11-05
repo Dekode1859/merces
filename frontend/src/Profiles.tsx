@@ -607,6 +607,7 @@ export function Settings({ changed }: { changed: () => void }) {
         timezone: p.timezone,
         default_invoice_template_id: p.default_invoice_template_id,
         draft_retention: p.draft_retention,
+        ui_preferences: p.ui_preferences,
       });
       setError(null);
     } catch (e) {
@@ -641,6 +642,12 @@ export function Settings({ changed }: { changed: () => void }) {
             }
           }}
         >
+          <section className="form-section">
+            <h2>Appearance</h2>
+            <Select className="field" label="Theme" value={value.ui_preferences?.theme ?? "system"}
+              data={[{ value: "system", label: "System" }, { value: "light", label: "Light" }, { value: "dark", label: "Dark" }]}
+              onChange={(next) => setValue({ ...value, ui_preferences: { ...value.ui_preferences, theme: next as "system" | "light" | "dark" } })} />
+          </section>
           <section className="form-section">
             <h2>Invoice defaults</h2>
             <div className="form-grid">
