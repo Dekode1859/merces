@@ -29,6 +29,22 @@
   even to temporary, ignored, and uncommitted files. Create files only when
   requested by the user or necessary for the task's actual functionality.
 
+## Branch Naming
+
+- Use `<area>/<specific-issue>`. Name the part of the project being changed
+  before the slash and the specific issue being addressed after it.
+- Use an area such as `frontend`, `backend`, `auth`, or `database`.
+  For work spanning multiple areas, name them together, such as
+  `frontend-backend/invoice-recovery`. Keep branch names concise.
+
+## Change Summaries
+
+- In PR descriptions and other code change summaries, group entries under
+  **Added**, **Changed**, and **Removed**, with a blank line between groups.
+  Omit empty groups.
+- Use one short bullet per distinct change. Describe what actually changed in
+  the code. Leave out the original instructions and unrelated details.
+
 ## Scope
 - Implement only requested behavior.
 - Prefer the smallest understandable change.
