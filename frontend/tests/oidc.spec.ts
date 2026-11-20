@@ -6,12 +6,168 @@ test.skip(!process.env.MERCES_OIDC_TEST, "Requires the isolated loopback OIDC se
 
 async function login(page: Page, user: "alice" | "bob") {
   await page.goto("/#/login");
+  await signIn(page, user);
+  await expect(page.getByRole("heading", { name: /^Hello/ })).toBeVisible();
+}
+
+async function signIn(page: Page, user: "alice" | "bob") {
   await page.getByRole("button", { name: "Continue to sign in", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Test identity provider" })).toBeVisible();
   await page.getByLabel("Test user").selectOption(user);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page.getByRole("heading", { name: /^Hello/ })).toBeVisible();
 }
+
+async function recoveryDraft(page: Page) {
+  const session = await (await page.request.get("/api/auth/session")).json();
+  const headers = { Origin: new URL(page.url()).origin, "X-CSRF-Token": session.csrf_token };
+  const billing_address = { line1: "12 Test Road", city: "Mumbai", country: "IN" };
+  expect((await page.request.put("/api/v1/issuer-profile", {
+    headers, data: { display_name: "Recovery Studio", billing_address },
+  })).ok()).toBeTruthy();
+  const created = await page.request.post("/api/v1/clients", {
+    headers, data: { display_name: `Recovery client ${crypto.randomUUID()}`, billing_address },
+  });
+  expect(created.status()).toBe(201);
+  const client = await created.json();
+  const draftResponse = await page.request.post("/api/v1/drafts", {
+    headers, data: { client_id: client.id, line_items: [
+      { description: "Consultation", quantity_value: "1", unit_rate: "100" },
+    ] },
+  });
+  expect(draftResponse.status()).toBe(201);
+  const draft = await draftResponse.json();
+  await page.goto(`/#/draft/${draft.id}`);
+  await expect(page.getByLabel("Description", { exact: true })).toHaveValue("Consultation");
+  return { client, draft, headers };
+}
+
+for (const mode of ["same account", "different account", "conflicting save"] as const) {
+  test(`draft recovery after an expired save with ${mode}`, async ({ page, context }) => {
+    await page.setViewportSize({ width: mode === "same account" ? 390 : 1440, height: 800 });
+    await login(page, "alice");
+    const { draft, headers } = await recoveryDraft(page);
+    const endpoint = `/api/v1/drafts/${draft.id}`;
+    if (mode === "conflicting save") {
+      const response = await page.request.patch(endpoint, { headers, data: {
+        expected_revision: draft.revision,
+        line_items: [{ description: "Saved elsewhere", quantity_value: "1", unit_rate: "100" }],
+      } });
+      expect(response.ok()).toBeTruthy();
+    }
+    // Remove the real session cookie so autosave receives a genuine API 401.
+    await context.clearCookies({ name: "merces-session" });
+    await page.getByLabel("Description", { exact: true }).fill("Pending edit");
+    await expect(page.getByText("Your session expired. Sign in to continue your invoice.")).toBeVisible();
+    await signIn(page, mode === "different account" ? "bob" : "alice");
+    if (mode === "different account") {
+      await expect(page.getByRole("heading", { name: "Hello, Bob." })).toBeVisible();
+      await expect(page.getByText("Pending edit")).toHaveCount(0);
+      expect((await page.request.get(endpoint)).status()).toBe(404);
+      expect(await page.evaluate(() => sessionStorage.getItem("merces-draft-recovery"))).toBeNull();
+      return;
+    }
+    await expect(page).toHaveURL(new RegExp(`/draft/${draft.id}$`));
+    await expect(page.getByLabel("Description", { exact: true })).toHaveValue("Pending edit");
+    if (mode === "conflicting save") {
+      const conflict = page.getByRole("dialog", { name: "This draft changed elsewhere" });
+      await expect(conflict).toBeVisible();
+      expect((await (await page.request.get(endpoint)).json()).line_items[0].description).toBe("Saved elsewhere");
+      await conflict.getByRole("button", { name: "Keep my edits & save" }).click();
+    }
+    await expect(page.getByRole("status")).toHaveText("Saved");
+    expect((await (await page.request.get(endpoint)).json()).line_items[0].description).toBe("Pending edit");
+    expect(await page.evaluate(() => sessionStorage.getItem("merces-draft-recovery"))).toBeNull();
+  });
+}
+
+test("an expired first save restores the new invoice and its selected client", async ({ page, context }) => {
+  await login(page, "alice");
+  const { client } = await recoveryDraft(page);
+  await page.goto("/#/draft/new");
+  const picker = page.getByRole("combobox", { name: "Client", exact: true });
+  await picker.click();
+  await page.getByRole("combobox", { name: "Search clients", exact: true }).fill(client.display_name);
+  await page.getByRole("option", { name: client.display_name, exact: true }).click();
+  await page.getByLabel("Description", { exact: true }).fill("New invoice work");
+  await context.clearCookies({ name: "merces-session" });
+  await page.getByRole("button", { name: "Save draft", exact: true }).click();
+  await expect(page.getByText("Your session expired. Sign in to continue your invoice.")).toBeVisible();
+  await signIn(page, "alice");
+  await expect(page.getByLabel("Description", { exact: true })).toHaveValue("New invoice work");
+  await expect(picker).toHaveText(client.display_name);
+  await page.getByRole("button", { name: "Save draft", exact: true }).click();
+  await expect(page).toHaveURL(/\/draft\/[\da-f-]{36}$/);
+  const draftId = new URL(page.url()).hash.split("/")[2];
+  const saved = await (await page.request.get(`/api/v1/drafts/${draftId}`)).json();
+  expect(saved.client_id).toBe(client.id);
+  expect(saved.line_items[0].description).toBe("New invoice work");
+});
+
+for (const committed of [true, false]) {
+  test(`reload recovers finalization when the first request ${committed ? "committed" : "never reached the API"}`, async ({ page }) => {
+    await page.setViewportSize({ width: committed ? 390 : 1440, height: 800 });
+    await login(page, "alice");
+    const { client, draft } = await recoveryDraft(page);
+    const expected = await (await page.request.get("/api/v1/invoices?sort=-invoice_number")).json();
+    const nextNumber = 1 + Math.max(0, ...expected.items.map((invoice: { invoice_number: number }) => invoice.invoice_number));
+    const finalize = `**/drafts/${draft.id}/finalize`;
+    const keys: string[] = [];
+    let originalInvoice: string | undefined;
+    await page.route(finalize, async (route) => {
+      keys.push(route.request().headers()["idempotency-key"]);
+      if (committed && keys.length === 1) {
+        const response = await route.fetch();
+        expect(response.status()).toBe(201);
+        originalInvoice = (await response.json()).invoice_id;
+      }
+      if (keys.length <= 2) await route.fulfill({ status: 503, json: { message: "Response lost" } });
+      else await route.continue();
+    });
+    await page.getByRole("button", { name: "Review invoice", exact: true }).click();
+    await page.getByRole("button", { name: "Finalize invoice", exact: true }).click();
+    await expect(page.getByText(/Finalization status is unknown/)).toBeVisible();
+    await page.reload();
+    if (committed) {
+      await expect(page.getByRole("heading", { name: /Invoice \d+ was issued/ })).toBeVisible();
+      const mismatched = await page.request.get(
+        `/api/v1/drafts/${draft.id}/finalization?expected_revision=${draft.revision + 1}`,
+        { headers: { "Idempotency-Key": keys[0] } },
+      );
+      expect(mismatched.status()).toBe(409);
+      await page.goto("/#/invoices");
+      await page.getByRole("link", { name: "Check finalization", exact: true }).click();
+      await expect(page.getByRole("heading", { name: /Invoice \d+ was issued/ })).toBeVisible();
+    } else {
+      await expect(page.getByRole("heading", { name: "No invoice confirmed yet" })).toBeVisible();
+      const history = await (await page.request.get(`/api/v1/clients/${client.id}/invoices`)).json();
+      expect(history.total).toBe(0);
+      await page.getByRole("button", { name: "Retry finalization", exact: true }).click();
+      await page.getByRole("button", { name: "Retry original request", exact: true }).click();
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.getByRole("button", { name: "Open invoice", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Download PDF", exact: true })).toBeVisible();
+    const history = await (await page.request.get(`/api/v1/clients/${client.id}/invoices`)).json();
+    expect(history.total).toBe(1);
+    expect(history.items[0].invoice_number).toBe(nextNumber);
+    if (committed) expect(history.items[0].id).toBe(originalInvoice);
+    expect(keys).toHaveLength(committed ? 2 : 3);
+    expect(new Set(keys).size).toBe(1);
+  });
+}
+
+test("a session expiry during finalization returns to a read-only check after sign-in", async ({ page, context }) => {
+  await login(page, "alice");
+  const { client, draft } = await recoveryDraft(page);
+  await page.getByRole("button", { name: "Review invoice", exact: true }).click();
+  await context.clearCookies({ name: "merces-session" });
+  await page.getByRole("button", { name: "Finalize invoice", exact: true }).click();
+  await expect(page.getByText("Your session expired. Sign in to continue your invoice.")).toBeVisible();
+  await signIn(page, "alice");
+  await expect(page).toHaveURL(new RegExp(`/draft/${draft.id}$`));
+  await expect(page.getByRole("heading", { name: "No invoice confirmed yet" })).toBeVisible();
+  expect((await (await page.request.get(`/api/v1/clients/${client.id}/invoices`)).json()).total).toBe(0);
+});
 
 test("logout menu revokes this device or all Merces devices without affecting another account", async ({ browser }) => {
   const baseURL = process.env.MERCES_WEB_URL || "http://127.0.0.1:5173";

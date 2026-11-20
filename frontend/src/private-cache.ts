@@ -1,4 +1,4 @@
-// Session memory only. No invoice/profile data is persisted in browser storage.
+// API query results are kept in memory only.
 export class PrivateCache {
   private account: string | null = null;
   private session = 0;

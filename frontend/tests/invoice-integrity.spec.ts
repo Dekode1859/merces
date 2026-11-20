@@ -166,7 +166,7 @@ for (const failure of [
   });
   await page.getByRole("button", { name: "Finalize invoice", exact: true }).click();
   await expect(page.getByText(/Finalization status is unknown/)).toBeVisible();
-  await page.getByRole("button", { name: "Check finalization", exact: true }).click();
+  await page.getByRole("button", { name: "Retry finalization", exact: true }).click();
   await expect(page.getByRole("button", { name: "Download PDF", exact: true })).toBeVisible();
   expect(commands).toHaveLength(3);
   expect(new Set(commands.map((command) => JSON.stringify(command))).size).toBe(1);

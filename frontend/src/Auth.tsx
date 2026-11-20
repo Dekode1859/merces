@@ -8,17 +8,19 @@ export function Auth({
   mode,
   navigate,
   complete,
+  notice,
 }: {
   mode: "login" | "signup" | "otp";
   navigate: (path: string) => void;
   complete: () => void;
+  notice?: string;
 }) {
-  if (OIDC_MODE) return <HostedAuth mode={mode} navigate={navigate} />;
+  if (OIDC_MODE) return <HostedAuth mode={mode} navigate={navigate} notice={notice} />;
   return <DevelopmentAuth mode={mode} navigate={navigate} complete={complete} />;
 }
 
-function HostedAuth({ mode, navigate }: {
-  mode: "login" | "signup" | "otp"; navigate: (path: string) => void;
+function HostedAuth({ mode, navigate, notice }: {
+  mode: "login" | "signup" | "otp"; navigate: (path: string) => void; notice?: string;
 }) {
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -36,6 +38,7 @@ function HostedAuth({ mode, navigate }: {
       <section className="auth-card">
         <h1>{mode === "signup" ? "Make room for your work." : "Welcome back."}</h1>
         <p>Sign in securely to access your invoice workspace.</p>
+        {notice && <Alert role="status">{notice}</Alert>}
         {message && <Alert color="red" className="notice" role="alert">{message}</Alert>}
         <Button variant="filled" className="primary" onClick={() => setBusy(true)}>
           {mode === "signup" ? "Continue to create account" : "Continue to sign in"}

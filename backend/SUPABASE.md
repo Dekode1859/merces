@@ -261,7 +261,8 @@ and deduplicates concurrent reads. Mutations invalidate it before and after the
 request, including ambiguous failures. Logout, account changes and 401/403 responses
 clear it; prior in-flight responses cannot populate a later session. Private views
 wait for verified account bootstrap and remount when the account changes. Data is
-not persisted in localStorage, sessionStorage, a service worker or a CDN. All
+not persisted by the query cache. The targeted invoice recovery exception is
+described in the [authentication guide](AUTHENTICATION.md). All
 business API responses use `Cache-Control: private, no-store`.
 
 Other clients' edits can remain in a browser's memory cache for up to 60 seconds;

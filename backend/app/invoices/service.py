@@ -330,6 +330,19 @@ class InvoiceService:
         )
         return sha256(encoded.encode()).hexdigest()
 
+    def finalization_result(self, account, draft_id, key, revision):
+        fingerprint = self.fingerprint(
+            "finalize", str(draft_id), {"expected_revision": revision}
+        )
+        with self.repository.transaction() as transaction:
+            replay = transaction.replay(account, key, fingerprint)
+            if replay is None:
+                return None
+            return {
+                "invoice_id": replay["invoice_id"],
+                "invoice": transaction.invoice(account, replay["invoice_id"]),
+            }
+
     def finalize(self, account, draft_id, key, body):
         # REST commits detect account changes after reading context. Rebuild the
         # command only when the database confirms this attempt wrote nothing.

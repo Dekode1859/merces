@@ -1,5 +1,5 @@
 import { Alert, Button, Checkbox, Select, Textarea } from "@mantine/core";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
 import type {
   Client,
   Draft,
@@ -19,8 +19,24 @@ import { blankService, calculate, draftInput, meaningfulNewInvoice } from "./inv
 import { Confirm, ErrorNotice, Field, Modal } from "./ui";
 import { useFormats } from "./format";
 import { billingProfileErrors } from "./profile-validation";
+import {
+  clearFinalization, rememberFinalization,
+  type DraftRecovery, type FinalizationCommand,
+} from "./invoice-recovery";
 
 export type EditorSeed = { input: DraftInput; issuer: IssuerInput | null; client: Client | null };
+
+function mergeEdits(base: DraftInput, local: DraftInput, remote: DraftInput) {
+  const merged = { ...remote };
+  let conflict = false;
+  for (const key of Object.keys(local) as Array<keyof DraftInput>) {
+    if (JSON.stringify(local[key]) === JSON.stringify(base[key])) continue;
+    if (JSON.stringify(remote[key]) !== JSON.stringify(base[key])
+      && JSON.stringify(remote[key]) !== JSON.stringify(local[key])) conflict = true;
+    Object.assign(merged, { [key]: local[key] });
+  }
+  return { merged, conflict };
+}
 
 const clientOverridePaths = [
   "entity_type", "display_name", "legal_name", "contact.name", "contact.email",
@@ -65,7 +81,15 @@ export function Editor({
   leave,
   onDirty,
   profile,
+  account,
+  recovery,
+  captureRecovery,
+  clearRecovery,
 }: {
+  account: string;
+  recovery?: DraftRecovery["edits"];
+  captureRecovery: RefObject<(() => DraftRecovery | null) | null>;
+  clearRecovery: () => void;
   onDirty: (v: boolean) => void;
   profile: (draftId: string) => void;
   initial: Draft | null;
@@ -75,16 +99,23 @@ export function Editor({
   leave: () => void;
 }) {
   const { money, today } = useFormats();
-  const [body, setBody] = useState<DraftInput>(() => {
-      const input = initial ? draftInput(initial) : seed!.input;
-      return { ...input, line_items: input.line_items?.length ? input.line_items : [blankService()] };
-    }),
+  const [opening] = useState(() => {
+    const input = initial ? draftInput(initial) : seed!.input;
+    const base = { ...input, line_items: input.line_items?.length ? input.line_items : [blankService()] };
+    if (!recovery) return { base, body: base, conflict: null };
+    const combined = mergeEdits(recovery.base, recovery.input, base);
+    return combined.conflict && initial
+      ? { base: recovery.base, body: recovery.input, conflict: initial }
+      : { base, body: combined.merged, conflict: null };
+  });
+  const [body, setBody] = useState<DraftInput>(opening.body),
     [draft, setDraft] = useState(initial),
     [clients, setClients] = useState<Client[]>(seed?.client ? [seed.client] : []),
     [issuerState, setIssuerState] = useState<string>(),
     [taxProfile, setTaxProfile] = useState<TaxProfile | null>(null),
     [error, setError] = useState<unknown>(),
-    [status, setStatus] = useState(initial ? "Saved" : "Not saved"),
+    [status, setStatus] = useState(initial && JSON.stringify(opening.base) === JSON.stringify(opening.body)
+      ? "Saved" : "Not saved"),
     [review, setReview] = useState(false),
     [reviewErrors, setReviewErrors] = useState<Array<Pick<FieldError, "path" | "message">>>([]),
     [reviewLoading, setReviewLoading] = useState(false),
@@ -93,21 +124,36 @@ export function Editor({
     [syncClient, setSyncClient] = useState(false),
     [editIssuer, setEditIssuer] = useState(false),
     [discard, setDiscard] = useState(false),
-    [conflict, setConflict] = useState<Draft | null>(null),
+    [conflict, setConflict] = useState<Draft | null>(opening.conflict),
     [pending, setPending] = useState(false);
   const current = useRef(body),
-    saved = useRef(body),
-    defaults = useRef(body),
+    saved = useRef(opening.base),
+    defaults = useRef(opening.base),
     server = useRef(initial),
     saving = useRef<Promise<Draft> | null>(null),
     mounted = useRef(true),
-    finalCommand = useRef<{ draftId: string; revision: number; key: string } | null>(null),
+    finalCommand = useRef<FinalizationCommand | null>(null),
+    openingRoute = useRef(location.hash.slice(1)),
     copyBody = JSON.stringify(body);
   current.current = body;
   const dirty = server.current
     ? JSON.stringify(body) !== JSON.stringify(saved.current)
     : meaningfulNewInvoice(body, defaults.current);
   const preparing = reviewLoading || setupLoading;
+  const capture = useEffectEvent((): DraftRecovery | null => {
+    if (!dirty && !finalCommand.current) return null;
+    return {
+      route: server.current ? `/draft/${server.current.id}` : openingRoute.current,
+      edits: dirty ? { base: saved.current, input: current.current } : undefined,
+    };
+  });
+  useEffect(() => {
+    captureRecovery.current = () => capture();
+    return () => { captureRecovery.current = null; };
+  }, [captureRecovery]);
+  useEffect(() => {
+    if (recovery && !dirty && !conflict) clearRecovery();
+  }, [recovery, dirty, conflict, clearRecovery]);
   useEffect(() => {
     onDirty(dirty);
   }, [dirty, onDirty]);
@@ -118,10 +164,11 @@ export function Editor({
     };
   }, []);
   useEffect(() => {
-    if (!initial?.client_id) return;
+    const id = opening.body.client_id;
+    if (!id || id === seed?.client?.id) return;
     let active = true;
     api
-      .client(initial.client_id)
+      .client(id)
       .then((client) => {
         if (active)
           setClients((list) =>
@@ -136,7 +183,7 @@ export function Editor({
     return () => {
       active = false;
     };
-  }, [initial?.client_id]);
+  }, [opening.body.client_id, seed?.client?.id]);
   useEffect(() => {
     let active = true;
     api
@@ -180,6 +227,7 @@ export function Editor({
       ? api.saveDraft(existing.id, existing.revision, patch)
       : api.createDraft({ ...value, tax: JSON.stringify(value.tax) === JSON.stringify(defaults.current.tax) ? undefined : value.tax }))
       .then((result) => {
+        if (mounted.current && recovery) clearRecovery();
         server.current = result;
         if (!existing && mounted.current) persisted?.(result.id);
         const remote = draftInput(result);
@@ -210,19 +258,8 @@ export function Editor({
           const latest = await api.draft(server.current.id, true),
             remote = draftInput(latest);
           const local = current.current;
-          const keys = Object.keys(local) as Array<keyof DraftInput>;
-          const changed = keys.filter(
-            (k) => JSON.stringify(local[k]) !== JSON.stringify(base[k]),
-          );
-          const overlaps = changed.filter(
-            (k) =>
-              JSON.stringify(remote[k]) !== JSON.stringify(base[k]) &&
-              JSON.stringify(remote[k]) !== JSON.stringify(local[k]),
-          );
-          if (!overlaps.length) {
-            const merged = { ...remote };
-            for (const key of changed)
-              Object.assign(merged, { [key]: local[key] });
+          const { merged, conflict } = mergeEdits(base, local, remote);
+          if (!conflict) {
             server.current = latest;
             saved.current = remote;
             current.current = merged;
@@ -255,6 +292,7 @@ export function Editor({
     return operation;
   }
   const saveLatest = useEffectEvent(save);
+  const canReconnect = useEffectEvent(() => dirty && !conflict && !pending && !discard && !review);
   useEffect(() => {
     if (!dirty || conflict || pending || discard || review) return;
     const timer = window.setTimeout(() => {
@@ -267,6 +305,7 @@ export function Editor({
     const reconnect = () => {
       let attempts = 0;
       const retry = () => {
+        if (!canReconnect()) return;
         void saveLatest().catch((e) => {
           if (
             e instanceof ApiError &&
@@ -301,7 +340,6 @@ export function Editor({
   const masterClient = body.client_id
     ? (draft?.client_id === body.client_id ? draft.resolved_client : null)
       ?? clients.find((client) => client.id === body.client_id)
-      ?? seed?.client
     : null;
   const client = masterClient ? invoiceParty(masterClient, body.overrides, "client") : null;
   const lines = body.line_items ?? [],
@@ -803,7 +841,7 @@ export function Editor({
           dismissible={!pending}
           disabled={!pending && (reviewErrors.length > 0 || setupLoading)}
           wide
-          label={pending ? "Check finalization" : "Finalize invoice"}
+          label={pending ? "Retry finalization" : "Finalize invoice"}
           close={() => {
             if (!pending) setReview(false);
           }}
@@ -812,7 +850,9 @@ export function Editor({
             if (!finalCommand.current) {
               const latest = await save();
               if (!latest) throw new Error("Add invoice details before finalizing.");
-              finalCommand.current = { draftId: latest.id, revision: latest.revision, key: crypto.randomUUID() };
+              const command = { draftId: latest.id, revision: latest.revision, key: crypto.randomUUID() };
+              rememberFinalization(account, command);
+              finalCommand.current = command;
             }
             const command = finalCommand.current;
             const uncertain = (error: unknown) => error instanceof ApiError
@@ -834,14 +874,18 @@ export function Editor({
                   );
                 else throw e;
               }
-              done(result.invoice);
+              if (mounted.current) {
+                clearFinalization(account, command.draftId);
+                done(result.invoice);
+              }
             } catch (e) {
-              if (uncertain(e)) {
+              if (uncertain(e) || (e instanceof ApiError && [401, 403].includes(e.status))) {
                 setPending(true);
                 throw new Error(
-                  "Finalization status is unknown. Check again using the same request; no new invoice will be created.",
+                  "Finalization status is unknown. Retry the original request or reopen this draft to check.",
                 );
               }
+              clearFinalization(account, command.draftId);
               finalCommand.current = null;
               setPending(false);
               if (e instanceof ApiError && e.code === "FINALIZATION_BLOCKED"
@@ -995,16 +1039,7 @@ export function Editor({
               className="primary"
               onClick={() => {
                 const remote = draftInput(conflict);
-                const merged = { ...remote };
-                for (const key of Object.keys(current.current) as Array<
-                  keyof DraftInput
-                >) {
-                  if (
-                    JSON.stringify(current.current[key]) !==
-                    JSON.stringify(saved.current[key])
-                  )
-                    Object.assign(merged, { [key]: current.current[key] });
-                }
+                const { merged } = mergeEdits(saved.current, current.current, remote);
                 server.current = conflict;
                 saved.current = remote;
                 current.current = merged;

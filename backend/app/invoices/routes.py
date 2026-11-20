@@ -88,6 +88,21 @@ def invoice_router(service):
     ):
         return service.finalize(account, draft_id, idempotency_key, body)
 
+    @router.get(
+        "/drafts/{draft_id}/finalization", response_model=FinalizeResponse | None
+    )
+    def finalization_result(
+        draft_id: UUID,
+        account: AccountId,
+        expected_revision: Annotated[int, Query(ge=1)],
+        idempotency_key: Annotated[
+            str, Header(min_length=1, max_length=200, pattern=r"^\S+$")
+        ],
+    ):
+        return service.finalization_result(
+            account, draft_id, idempotency_key, expected_revision
+        )
+
     @router.get("/invoices/{invoice_id}", response_model=Invoice)
     def get_invoice(invoice_id: UUID, account: AccountId):
         return service.get_invoice(account, invoice_id)

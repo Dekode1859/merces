@@ -173,7 +173,7 @@ def create_app(
                 rest_store is not None
                 and request.method == "GET"
                 and not request.url.path.startswith("/api/v1/assets/")
-                and not request.url.path.endswith("/pdf")
+                and not request.url.path.endswith(("/pdf", "/finalization"))
             )
             key = None
             if cacheable:

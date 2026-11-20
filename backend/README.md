@@ -55,6 +55,7 @@ development mode uses its local bearer-token gateway instead.
 | /drafts | POST incomplete/populated draft; GET paginated drafts. |
 | /drafts/{id} | GET resolved draft; PATCH revision-checked autosave; DELETE unissued draft. |
 | /drafts/{id}/finalize | POST saved expected_revision with Idempotency-Key; 201 {invoice_id, invoice}. |
+| /drafts/{id}/finalization | GET with the original expected_revision query and Idempotency-Key header. Returns the issued invoice or null if no result is confirmed. This check never issues an invoice. |
 | /invoices | GET filtered/paginated issued invoices. |
 | /invoices/{id} | GET immutable content plus current payment state. No generic content PATCH/DELETE. |
 | /invoices/{id}/mark-paid | POST {paid_date: YYYY-MM-DD}; user-declared state, not bank verification. |

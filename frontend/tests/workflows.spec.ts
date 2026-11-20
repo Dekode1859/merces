@@ -453,7 +453,7 @@ test("lost finalization response retries with one stable key and produces one in
     .getByRole("button", { name: "Finalize invoice", exact: true })
     .click();
   await expect(page.getByText(/Finalization status is unknown/)).toBeVisible();
-  await page.getByRole("button", { name: "Check finalization" }).click();
+  await page.getByRole("button", { name: "Retry finalization" }).click();
   await expect(
     page.getByRole("dialog").getByRole("button", { name: "Download PDF" }),
   ).toBeVisible();

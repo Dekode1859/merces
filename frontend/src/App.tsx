@@ -1,4 +1,4 @@
-import { ActionIcon, Menu, Tooltip, useComputedColorScheme, useMantineColorScheme } from "@mantine/core";
+import { ActionIcon, Alert, Menu, Tooltip, useComputedColorScheme, useMantineColorScheme } from "@mantine/core";
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { privateCache } from "./private-cache";
@@ -7,6 +7,11 @@ import type { Client, Draft, Invoice, SettingsPatch } from "./contracts";
 import { Auth, Landing } from "./Auth";
 import { Editor } from "./Editor";
 import { NewInvoice } from "./NewInvoice";
+import { FinalizationRecovery } from "./FinalizationRecovery";
+import {
+  clearDraftRecovery, clearFinalization, latestFinalization, readDraftRecovery, readFinalization, saveDraftRecovery,
+  type DraftRecovery, type FinalizationCommand,
+} from "./invoice-recovery";
 import { ClientForm, Profile, Settings } from "./Profiles";
 import {
   ClientDetail,
@@ -34,6 +39,7 @@ function App() {
     [themeBusy, setThemeBusy] = useState(false),
     [themeReady, setThemeReady] = useState(false),
     [authError, setAuthError] = useState<unknown>(),
+    [signInNotice, setSignInNotice] = useState<string>(),
     [logoutFailed, setLogoutFailed] = useState(false),
     [name, setName] = useState(""),
     [email, setEmail] = useState(""),
@@ -46,6 +52,9 @@ function App() {
     [epoch, setEpoch] = useState(0),
     [error, setError] = useState<unknown>(),
     [draft, setDraft] = useState<Draft | null>(null),
+    [recovery, setRecovery] = useState<DraftRecovery | null>(null),
+    [finalization, setFinalization] = useState<FinalizationCommand | null>(null),
+    [draftAttempt, setDraftAttempt] = useState(0),
     [preview, setPreview] = useState<Invoice | null>(null),
     [payment, setPayment] = useState<Invoice | null>(null),
     [clientForm, setClientForm] = useState<Client | "new" | null>(null),
@@ -53,6 +62,8 @@ function App() {
   const dirty = useRef(false),
     activeRoute = useRef(route),
     activeAccount = useRef<string | null>(null),
+    captureRecovery = useRef<(() => DraftRecovery | null) | null>(null),
+    loggingOut = useRef(false),
     logoutAllIntent = useRef(false);
   useEffect(() => {
     const scheme = preferences.ui_preferences?.theme ?? "system";
@@ -94,6 +105,9 @@ function App() {
     setPreferences({ locale: "en-IN", date_format: "DD/MM/YYYY", timezone: "Asia/Kolkata" });
     setThemeReady(false);
     setDraft(null);
+    setRecovery(null);
+    setFinalization(null);
+    setSignInNotice(undefined);
     setPreview(null);
     setPayment(null);
     setClientForm(null);
@@ -102,8 +116,10 @@ function App() {
   }
   async function logout(all = false) {
     logoutAllIntent.current = all;
+    clearDraftRecovery();
     if (!OIDC_MODE) { endSession(); return; }
     setAuthBusy(true);
+    loggingOut.current = true;
     try {
       await signOut(all);
       endSession();
@@ -113,7 +129,7 @@ function App() {
       setAuthError(e);
       setLogoutFailed(true);
       navigate("/login");
-    } finally { setAuthBusy(false); }
+    } finally { loggingOut.current = false; setAuthBusy(false); }
   }
   useEffect(() => {
     if (!OIDC_MODE) return;
@@ -129,8 +145,26 @@ function App() {
     return () => { active = false; };
   }, [authAttempt]);
   useEffect(() => {
-    window.addEventListener("merces-session-ended", endSession);
-    return () => window.removeEventListener("merces-session-ended", endSession);
+    const ended = (event: Event) => {
+      if (event instanceof CustomEvent && event.detail === "expired" && activeAccount.current && !loggingOut.current) {
+        const id = activeRoute.current.split("/")[2];
+        const pending = activeRoute.current.startsWith("/draft/") && readFinalization(activeAccount.current, id);
+        const checkpoint = captureRecovery.current?.() ?? (pending ? { route: activeRoute.current } : null);
+        const saved = checkpoint && saveDraftRecovery(activeAccount.current, checkpoint);
+        endSession();
+        history.replaceState(null, "", "#/login");
+        activeRoute.current = "/login";
+        setRoute("/login");
+        setSignInNotice(saved
+          ? "Your session expired. Sign in to continue your invoice."
+          : "Your session expired. Sign in to continue.");
+      } else {
+        clearDraftRecovery();
+        endSession();
+      }
+    };
+    window.addEventListener("merces-session-ended", ended);
+    return () => window.removeEventListener("merces-session-ended", ended);
   }, []);
   useEffect(() => {
     const change = () => {
@@ -142,6 +176,10 @@ function App() {
       ) {
         history.replaceState(null, "", `#${activeRoute.current}`);
         return;
+      }
+      if (activeRoute.current.startsWith("/draft/") && next !== activeRoute.current) {
+        clearDraftRecovery();
+        setRecovery(null);
       }
       dirty.current = false;
       activeRoute.current = next;
@@ -173,6 +211,13 @@ function App() {
         setPreview(null);
         setPayment(null);
         setClientForm(null);
+        const saved = readDraftRecovery(a.id);
+        setRecovery(saved);
+        if (saved) {
+          history.replaceState(null, "", `#${saved.route}`);
+          activeRoute.current = path();
+          setRoute(path());
+        }
       }
       activeAccount.current = a.id;
       setName(a.display_name?.trim() || "");
@@ -189,27 +234,40 @@ function App() {
   useEffect(() => {
     if (!signedIn || !accountId || !route.startsWith("/draft/") || route === "/draft/new") return;
     let active = true;
-    Promise.resolve()
-      .then(() => {
-        if (active) {
-          setWorking(true);
-          setDraft(null);
-        }
-        return api.draft(route.split("/")[2]);
-      })
-      .then((d) => {
-        if (active) setDraft(d);
-      })
-      .catch((e) => {
+    queueMicrotask(async () => {
+      if (!active) return;
+      const id = route.split("/")[2];
+      const command = readFinalization(accountId, id);
+      setFinalization(command);
+      setDraft(null);
+      setWorking(!command);
+      if (command) return;
+      try {
+        const current = await api.draft(id, true);
+        if (active) setDraft(current);
+      } catch (e) {
         if (active) setError(e);
-      })
-      .finally(() => {
+      } finally {
         if (active) setWorking(false);
-      });
+      }
+    });
     return () => {
       active = false;
     };
-  }, [signedIn, route, accountId]);
+  }, [signedIn, route, accountId, draftAttempt]);
+  function issued(invoice: Invoice) {
+    if (activeAccount.current !== invoice.account_id) return;
+    dirty.current = false;
+    clearDraftRecovery();
+    setRecovery(null);
+    refresh();
+    navigate("/invoices");
+    setPreview(invoice);
+  }
+  function clearRecovery() {
+    clearDraftRecovery();
+    setRecovery(null);
+  }
   function create(clientId?: string) {
     setError(null);
     setDraft(null);
@@ -236,6 +294,7 @@ function App() {
         <Auth
           key={route}
           mode={route.slice(1) as "login" | "signup" | "otp"}
+          notice={signInNotice}
           navigate={navigate}
           complete={() => {
             privateCache.reset();
@@ -256,6 +315,7 @@ function App() {
       : route.split("/")[1],
     clientId = route.startsWith("/clients/") ? route.split("/")[2] : null,
     returnDraftId = new URLSearchParams(location.hash.split("?")[1]).get("draft");
+  const pendingInvoice = section === "invoices" ? latestFinalization(accountId) : null;
   return (
     <WorkspacePreferences value={preferences}>
       <div className="app-shell" key={accountId}>
@@ -353,6 +413,9 @@ function App() {
           <div className="page-content">
             <ErrorNotice error={error} retry={() => location.reload()} />
             {working && <p role="status">Opening workspace…</p>}
+            {pendingInvoice && <Alert className="notice" title="Invoice finalization needs a check">
+              <a href={`#/draft/${pendingInvoice.draftId}`}>Check finalization</a>
+            </Alert>}
             {section === "home" || section === "invoices" ? (
               <InvoiceList
                 key={section}
@@ -395,6 +458,10 @@ function App() {
               <Settings changed={refresh} />
             ) : section === "draft" && route === "/draft/new" ? (
               <NewInvoice
+                account={accountId}
+                captureRecovery={captureRecovery}
+                clearRecovery={clearRecovery}
+                recovery={recovery?.route.startsWith("/draft/new") ? recovery.edits : undefined}
                 onDirty={(value) => { dirty.current = value; }}
                 profile={(id) => { dirty.current = false; navigate(`/profile?draft=${encodeURIComponent(id)}`); }}
                 persisted={(id) => {
@@ -404,27 +471,38 @@ function App() {
                   history.replaceState(null, "", `#${next}`);
                   activeRoute.current = next;
                 }}
-                done={(invoice) => {
-                  dirty.current = false;
-                  refresh(); navigate("/invoices"); setPreview(invoice);
-                }}
-                leave={() => { dirty.current = false; refresh(); navigate("/invoices"); }}
+                done={issued}
+                leave={() => { clearDraftRecovery(); setRecovery(null); dirty.current = false; refresh(); navigate("/invoices"); }}
               />
-            ) : section === "draft" && draft ? (
+            ) : section === "draft" && finalization && route === `/draft/${finalization.draftId}` ? (
+              <FinalizationRecovery key={finalization.draftId} command={finalization}
+                issued={(invoice) => {
+                  clearFinalization(accountId, finalization.draftId);
+                  issued(invoice);
+                }}
+                resume={(e) => {
+                  clearFinalization(accountId, finalization.draftId);
+                  setFinalization(null);
+                  setError(e);
+                  setDraftAttempt((value) => value + 1);
+                }}
+              />
+            ) : section === "draft" && draft && route === `/draft/${draft.id}` ? (
               <Editor
                 key={draft.id}
+                account={accountId}
+                captureRecovery={captureRecovery}
+                clearRecovery={clearRecovery}
+                recovery={recovery?.route === route ? recovery.edits : undefined}
                 initial={draft}
                 onDirty={(v) => {
                   dirty.current = v;
                 }}
                 profile={(id) => { dirty.current = false; navigate(`/profile?draft=${encodeURIComponent(id)}`); }}
-                done={(i) => {
-                  dirty.current = false;
-                  refresh();
-                  navigate("/invoices");
-                  setPreview(i);
-                }}
+                done={issued}
                 leave={() => {
+                  clearDraftRecovery();
+                  setRecovery(null);
                   dirty.current = false;
                   refresh();
                   navigate("/invoices");

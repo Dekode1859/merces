@@ -17,7 +17,9 @@ import type {
   ClientSummary,
   DraftPage,
   IndianState,
+  FinalizeResponse,
 } from "./contracts";
+import type { FinalizationCommand } from "./invoice-recovery";
 import { privateCache } from "./private-cache";
 import { sessionFetch } from "./session";
 
@@ -134,11 +136,16 @@ export const api = {
     }),
   deleteDraft: (id: string) => request<void>(`/drafts/${id}`, "DELETE"),
   finalize: (id: string, revision: number, key: string) =>
-    request<{ invoice: Invoice }>(
+    request<FinalizeResponse>(
       `/drafts/${id}/finalize`,
       "POST",
       { expected_revision: revision },
       key,
+    ),
+  finalization: ({ draftId, revision, key }: FinalizationCommand) =>
+    fetchRequest<FinalizeResponse | null>(
+      `/drafts/${draftId}/finalization${query({ expected_revision: revision })}`,
+      "GET", undefined, key,
     ),
   copy: (id: string, key: string) =>
     request<{ draft_id: string }>(

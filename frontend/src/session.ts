@@ -6,17 +6,17 @@ let csrf: string | null = null;
 let expiry: ReturnType<typeof setTimeout> | undefined;
 const channel = OIDC_MODE && typeof BroadcastChannel !== "undefined"
   ? new BroadcastChannel("merces-session") : null;
-if (channel) channel.onmessage = () => expired();
+if (channel) channel.onmessage = () => endSession("other-tab");
 
 export function resetSession() {
   csrf = null;
   clearTimeout(expiry);
 }
 
-function expired() {
+function endSession(reason: "expired" | "other-tab" | "forbidden") {
   resetSession();
   privateCache.reset();
-  window.dispatchEvent(new Event("merces-session-ended"));
+  window.dispatchEvent(new CustomEvent("merces-session-ended", { detail: reason }));
 }
 
 export async function sessionInfo(): Promise<{ authenticated: boolean; account_id?: string; expires_at?: string }> {
@@ -32,7 +32,7 @@ export async function sessionInfo(): Promise<{ authenticated: boolean; account_i
     if (typeof value.csrf_token !== "string" || typeof value.account_id !== "string" || !Number.isFinite(Date.parse(value.expires_at)))
       throw new Error("The sign-in service returned an invalid session.");
     csrf = value.csrf_token;
-    expiry = setTimeout(expired, Math.max(0, Date.parse(value.expires_at) - Date.now()));
+    expiry = setTimeout(() => endSession("expired"), Math.max(0, Date.parse(value.expires_at) - Date.now()));
   }
   return value;
 }
@@ -44,14 +44,19 @@ export async function sessionFetch(url: string, init: RequestInit = {}) {
   if (OIDC_MODE && !["GET", "HEAD", "OPTIONS"].includes(method)) {
     if (!csrf) await sessionInfo();
     if (!csrf) {
-      expired();
+      endSession("expired");
       throw new Error("Sign in before trying again.");
     }
     headers.set("X-CSRF-Token", csrf);
   }
   if (version !== privateCache.sessionVersion) throw new Error("Account session changed.");
   const response = await fetch(url, { ...init, headers, credentials: "include" });
-  if ((response.status === 401 || response.status === 403) && version === privateCache.sessionVersion) expired();
+  if (version === privateCache.sessionVersion) {
+    if (response.status === 401) endSession("expired");
+    if (response.status === 403) endSession("forbidden");
+  }
+  if (OIDC_MODE && (response.status !== 401 && response.status !== 403)
+    && version !== privateCache.sessionVersion) throw new Error("Account session changed.");
   return response;
 }
 
