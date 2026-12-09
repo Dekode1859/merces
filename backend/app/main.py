@@ -120,7 +120,7 @@ def create_app(
         assets = AssetRepository(database)
         invoices = InvoiceRepository(database)
 
-    application.state.session_auth = None
+    session_auth = None
     if runtime.mode == "local":
         verifier = None
     elif runtime.auth_mode == "oidc":
@@ -140,7 +140,6 @@ def create_app(
         else:
             sessions = PostgresSessionStore(database)
         session_auth = OidcService(runtime.oidc, sessions, accounts)
-        application.state.session_auth = session_auth
         application.include_router(session_auth.router())
         verifier = None
     elif runtime.mode == "development":
@@ -159,6 +158,7 @@ def create_app(
             )
         verifier = SupabaseIdentityVerifier(runtime.supabase_url)
     application.state.accounts = accounts
+    application.state.session_auth = session_auth
     application.state.identity_verifier = verifier
     application.include_router(asset_router(assets))
     application.include_router(workspace_router(accounts))
@@ -334,37 +334,56 @@ def create_app(
             )
         return profile
 
-    if runtime.auth_mode == "oidc":
+    if runtime.auth_mode in ("local", "oidc"):
 
-        def session_openapi():
+        def mode_openapi():
             if application.openapi_schema is None:
                 schema = get_openapi(
                     title=application.title,
                     version=application.version,
                     routes=application.routes,
                 )
-                schema["components"]["securitySchemes"] = {
-                    "CookieSession": {
+                schemes = schema["components"].pop("securitySchemes", {})
+                schemes.pop("HTTPBearer", None)
+                if session_auth is not None:
+                    schemes["CookieSession"] = {
                         "type": "apiKey",
                         "in": "cookie",
                         "name": session_auth.session_cookie,
                         "description": "Opaque backend session from OIDC login.",
                     }
-                }
+                if schemes:
+                    schema["components"]["securitySchemes"] = schemes
                 for path, operations in schema["paths"].items():
-                    if not path.startswith("/api/v1/"):
+                    business = path.startswith("/api/v1/")
+                    session_probe = path == "/api/auth/session"
+                    logout = path in ("/api/auth/logout", "/api/auth/logout-all")
+                    if not (business or session_probe or logout):
                         continue
                     for method, operation in operations.items():
                         if not isinstance(operation, dict):
                             continue
+                        if session_auth is None:
+                            operation.pop("security", None)
+                            operation["responses"].pop("401", None)
+                            operation["responses"]["403"] = local_forbidden
+                            continue
                         operation["security"] = [{"CookieSession": []}]
-                        if method in ("post", "put", "patch", "delete"):
+                        if business:
+                            operation["responses"].setdefault("401", session_required)
+                        else:
+                            operation["security"].append({})
+                        if logout or (
+                            business and method in ("post", "put", "patch", "delete")
+                        ):
+                            operation["responses"].setdefault("403", csrf_forbidden)
                             operation.setdefault("parameters", []).extend(
                                 [
                                     {
                                         "name": "X-CSRF-Token",
                                         "in": "header",
-                                        "required": True,
+                                        "required": not logout,
+                                        "description": "Required with a session.",
                                         "schema": {"type": "string"},
                                     },
                                     {
@@ -378,7 +397,24 @@ def create_app(
                 application.openapi_schema = schema
             return application.openapi_schema
 
-        application.openapi = session_openapi
+        error_body = {
+            "application/json": {
+                "schema": {"$ref": "#/components/schemas/ErrorResponse"}
+            }
+        }
+        local_forbidden = {
+            "description": "Local access is required.",
+            "content": error_body,
+        }
+        session_required = {
+            "description": "A valid session is required.",
+            "content": error_body,
+        }
+        csrf_forbidden = {
+            "description": "Invalid origin or CSRF token.",
+            "content": error_body,
+        }
+        application.openapi = mode_openapi
     return application
 
 

@@ -61,15 +61,15 @@ or `production`; both produce optimized builds with real OIDC authentication.
 The same `APP_MODE` variable is available to the Pages Function at runtime.
 The browser calls `/api` on its own origin; the Function selects its upstream:
 
-| APP_MODE | Frontend custom domain | API upstream |
+| APP_MODE | Runtime variable | Example value |
 | --- | --- | --- |
-| staging | `https://staging-merces.dekode.live` | `https://staging-merces-api.dekode.live` |
-| production | `https://merces.dekode.live` | `https://merces-api.dekode.live` |
+| staging | `STAGING_API_ORIGIN` | `https://staging-api.example.com` |
+| production | `PRODUCTION_API_ORIGIN` | `https://api.example.com` |
 
-This mapping is in `functions/api/[[path]].js`. `API_ORIGIN` is no longer read;
-remove it from Pages settings. Unknown/missing APP_MODE fails closed. Configure
-the frontend custom domains separately in Cloudflare Pages and set each API's
-FRONTEND_URL to the matching frontend origin for OIDC/CSRF.
+Set the selected variable in the Pages project's Functions runtime environment.
+Use an HTTPS origin without credentials, a path, query, or fragment. A missing
+or invalid setting returns an uncached 503. Configure the frontend domains in
+Pages and set each API's `FRONTEND_URL` to the matching frontend origin for OIDC and CSRF.
 Leave `VITE_API_BASE_URL` unset. Pages Functions proxy only `/api` requests;
 static frontend assets remain on the CDN. Cookies, CSRF Origin headers and OIDC
 redirects pass through the proxy, and API responses are never cached.

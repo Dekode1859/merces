@@ -6,6 +6,7 @@ import logging
 import secrets
 from datetime import UTC, datetime, timedelta
 from hmac import compare_digest
+from typing import Literal
 from urllib.parse import urlencode
 from uuid import UUID
 
@@ -19,15 +20,27 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 from jwt import PyJWKClient
 from jwt.exceptions import PyJWKClientConnectionError
+from pydantic import BaseModel
 
 from app.auth import Identity
 from app.cache import TTLCache
-from app.errors import ApiError
+from app.errors import ApiError, ErrorResponse
 from app.oidc_config import OidcConfig, trusted_url
 
 
 def digest(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
+
+
+class SignedIn(BaseModel):
+    authenticated: Literal[True]
+    account_id: UUID
+    csrf_token: str
+    expires_at: datetime
+
+
+class SignedOut(BaseModel):
+    authenticated: Literal[False]
 
 
 class CallbackLogFilter(logging.Filter):
@@ -388,16 +401,51 @@ class OidcService:
 
     def router(self):
         router = APIRouter(prefix="/api/auth", tags=["authentication"])
+        cookie_header = {"schema": {"type": "string"}}
+        redirect_headers = {
+            "Location": {"schema": {"type": "string", "format": "uri"}},
+            "Set-Cookie": cookie_header,
+        }
 
-        @router.get("/login", response_class=RedirectResponse)
+        @router.get(
+            "/login",
+            response_class=RedirectResponse,
+            status_code=303,
+            responses={
+                303: {
+                    "description": "Set the login cookie and redirect to the provider.",
+                    "headers": redirect_headers,
+                },
+                503: {"model": ErrorResponse},
+            },
+        )
         def login():
             return self.begin()
 
-        @router.get("/callback", response_class=RedirectResponse)
+        @router.get(
+            "/callback",
+            response_class=RedirectResponse,
+            status_code=303,
+            responses={
+                303: {
+                    "description": (
+                        "Redirect to the workspace or sign-in page. Clear the login "
+                        "cookie and set the session cookie on success."
+                    ),
+                    "headers": redirect_headers,
+                }
+            },
+            openapi_extra={
+                "parameters": [
+                    {"name": name, "in": "query", "schema": {"type": "string"}}
+                    for name in ("code", "state", "error")
+                ]
+            },
+        )
         def callback(request: Request):
             return self.callback(request)
 
-        @router.get("/session")
+        @router.get("/session", response_model=SignedIn | SignedOut)
         def session(request: Request):
             value = self.session(request)
             response = JSONResponse(
@@ -421,11 +469,18 @@ class OidcService:
             self.clear_cookie(response, self.session_cookie)
             return self.private(response)
 
-        @router.post("/logout", status_code=204)
+        logout_response = {
+            204: {
+                "description": "Clear the session cookie.",
+                "headers": {"Set-Cookie": cookie_header},
+            }
+        }
+
+        @router.post("/logout", status_code=204, responses=logout_response)
         def logout(request: Request):
             return end_session(request, False)
 
-        @router.post("/logout-all", status_code=204)
+        @router.post("/logout-all", status_code=204, responses=logout_response)
         def logout_all(request: Request):
             return end_session(request, True)
 

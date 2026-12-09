@@ -107,12 +107,11 @@ Retention settings are metadata: there is no scheduled/request-triggered cleanup
 
 ## API-only walkthrough
 
-Obtain an existing Supabase user's session directly from the provider. Supply SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, TEST_USER_EMAIL and TEST_USER_PASSWORD in your shell; never commit them.
+Start the local Docker workspace for this walkthrough. The endpoints accept local requests without credentials. In production, establish the OIDC session through the browser and send the session cookie. Mutating requests also require the frontend origin and the session CSRF token. See the [OIDC contract](openapi.json).
 
 ~~~powershell
-$session = Invoke-RestMethod -Method Post -Uri "$env:SUPABASE_URL/auth/v1/token?grant_type=password" -ContentType 'application/json' -Headers @{ apikey = $env:SUPABASE_PUBLISHABLE_KEY } -Body (@{ email = $env:TEST_USER_EMAIL; password = $env:TEST_USER_PASSWORD } | ConvertTo-Json)
-$headers = @{ Authorization = "Bearer $($session.access_token)" }
-$api = 'http://127.0.0.1:8000/api/v1'
+$headers = @{}
+$api = 'http://127.0.0.1:8080/api/v1'
 Invoke-RestMethod "$api/me" -Headers $headers
 Invoke-RestMethod -Method Put "$api/issuer-profile" -Headers $headers -ContentType 'application/json' -Body '{"display_name":"Example Consulting","billing_address":{"line1":"12 Road","city":"Delhi","country":"IN"}}'
 Invoke-RestMethod -Method Put "$api/tax-profile" -Headers $headers -ContentType 'application/json' -Body '{}'

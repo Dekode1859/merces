@@ -1,15 +1,19 @@
 // The browser uses its own /api path so OIDC cookies remain on the Pages origin.
 // APP_MODE is the same Pages variable used by the build and the Function runtime.
-const apiOrigins = {
-  staging: "https://staging-merces-api.dekode.live",
-  production: "https://merces-api.dekode.live",
+const upstreamBindings = {
+  staging: "STAGING_API_ORIGIN",
+  production: "PRODUCTION_API_ORIGIN",
 };
 
 export async function onRequest({ request, env }) {
-  if (!Object.hasOwn(apiOrigins, env.APP_MODE)) {
+  if (!Object.hasOwn(upstreamBindings, env.APP_MODE)) {
     return failure(503, "API_NOT_CONFIGURED", "APP_MODE must be staging or production.");
   }
-  const target = new URL(apiOrigins[env.APP_MODE]);
+  const binding = upstreamBindings[env.APP_MODE];
+  const target = URL.parse(env[binding]);
+  if (!target || target.protocol !== "https:" || target.pathname !== "/" || target.search || target.hash || target.username || target.password) {
+    return failure(503, "API_NOT_CONFIGURED", `${binding} must be an HTTPS origin.`);
+  }
 
   const incoming = new URL(request.url);
   if (target.origin === incoming.origin) {

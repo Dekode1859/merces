@@ -1,122 +1,104 @@
-# merces
+# Merces
 
-Invoice management for independent professionals. Intended GitHub repository name: `merces`, with private visibility.
+Merces is a self-hosted invoicing workspace for independent professionals in India. Manage clients and billing profiles, draft and issue INR invoices, download branded PDFs, and track payments. Merces supports domestic GST and invoices without GST.
 
-Implementation follows the [Notion project](https://app.notion.com/p/3e0e619fcaef81ce90aed191bafb9283) and [selected stack](https://app.notion.com/p/403e619fcaef8130a7a3fcfaaf7ed5cd).
+| Mode | Intended use | Storage and access |
+| --- | --- | --- |
+| Local | One person using Merces on their own machine | SQLite and direct dashboard access without sign-in |
+| Production | Multiple accounts on infrastructure you operate | PostgreSQL or Supabase with sign-in through an OpenID Connect provider |
 
-- `backend/`: FastAPI invoice service, signed authentication, account-scoped storage, finalization and PDF generation.
-- `frontend/`: React/Vite workspace with Home, Clients, Invoices, draft editing, payment tracking and profiles/settings.
+## Run locally
 
-## Run the local workspace
-
-With Docker Engine 28+ and Docker Compose, run from the repository root:
+Install Docker with Compose. Use Docker Engine 28 or newer for the [localhost port binding](https://docs.docker.com/engine/network/port-publishing/). From the repository root, run
 
 ```sh
 docker compose up --build -d
 ```
 
-Open [the Docker dashboard](http://127.0.0.1:8080). The image serves the UI and API on one localhost port. There is no sign-in or `.env` setup. Set `MERCES_PORT` in your shell beforehand if port 8080 is in use. The Compose `data` volume holds the SQLite workspace separately from the source checkout. `docker compose down` stops the app and keeps the workspace. The `--volumes` option deletes it.
+Open [http://127.0.0.1:8080](http://127.0.0.1:8080). Merces opens the dashboard directly. Set up your billing profile, create a client, and start an invoice from the dashboard or the client's record.
+
+The container serves the UI and API on one port. Local mode requires no `.env` file, external database, or identity provider. Keep it bound to localhost. Set `MERCES_PORT` before starting Compose if port 8080 is occupied.
+
+Docker stores SQLite data in the Compose `data` volume. `docker compose down` keeps the volume. `docker compose down --volumes` deletes it and its contents. Run `docker compose logs -f merces` to inspect startup or request errors.
 
 ### Run from source
 
-Requires Python 3.13, uv and Node.js/npm. Install dependencies with `uv sync --locked` in `backend/` and `npm ci` in `frontend/`. Then run from `backend/`:
+Install Python 3.13, uv, and the Node.js version in [`.node-version`](frontend/.node-version). From the repository root, run
 
 ```sh
+cd frontend
+npm ci
+cd ../backend
+uv sync --locked
 uv run --locked python -m workflows.frontend --local
 ```
 
-Open [the local dashboard](http://127.0.0.1:5173). The local workspace runs on loopback and needs no `.env`, credentials, or sign-in. It stores data in `.local/merces.sqlite3` at the repository root and reopens the same workspace after a restart. Set `LOCAL_DATABASE_PATH` to an absolute `.sqlite` or `.sqlite3` path for a separate workspace, or use `--port` to select another localhost port. Stop the launcher before copying the SQLite database for a backup.
+Open [http://127.0.0.1:5173](http://127.0.0.1:5173). The launcher starts FastAPI and Vite on loopback. Data goes to `.local/merces.sqlite3` at the repository root, separate from the Docker volume. Use `--port` to change the browser port and set `LOCAL_DATABASE_PATH` to an absolute `.sqlite` or `.sqlite3` path to select another database. Stop the launcher before copying the SQLite file for a backup.
 
-## Environment configuration
+## Deploy in production
 
-[backend/.env.example](backend/.env.example) is the single template for backend,
-frontend, migrations, and tests. Copy it to ignored `backend/.env` and follow its
-configuration notes. It starts with development/OIDC/Supabase inputs; fill the
-required values and enable only the sections for your intended setup. Existing populated
-local env files are unchanged; do not overwrite one without preserving its values.
+Production serves a built React frontend and a separate FastAPI process. Serve the frontend over HTTPS and forward `/api` to FastAPI on the same public origin. Keep `VITE_API_BASE_URL` unset for this setup. The bundled Cloudflare Pages function selects `STAGING_API_ORIGIN` or `PRODUCTION_API_ORIGIN` from its runtime bindings according to `APP_MODE`. Each upstream must be a separate HTTPS origin. [Pages setup](frontend/README.md#cloudflare-pages)
 
-The backend does not load `.env` automatically. Use `uv run --env-file .env`
-from `backend/`; the workspace launcher passes those values to Vite. For a
-standalone frontend command, run `uv run --env-file ../backend/.env --no-project
-npm run dev` from `frontend/` (or replace `dev` with `build` or `test:e2e`).
-A production build requires production settings with no nonempty `DEV_*` values.
-Existing frontend dotenv files can still supply Vite values; migrate their values
-to the shared file when switching. Authentication, storage, and callback defaults are derived from the supplied configuration.
+1. **Configure OpenID Connect.** Create a confidential client in your provider. Set `FRONTEND_URL` to your public HTTPS origin and register that origin followed by `/api/auth/callback` as the callback URL. Registration and password recovery are configured in the identity provider. [OIDC setup and session behavior](backend/AUTHENTICATION.md)
+2. **Configure storage.** For Supabase, use `DATABASE_BACKEND=supabase-rest`, set `SUPABASE_URL` to the project HTTPS origin, and provide `SUPABASE_SECRET_KEY` to the backend. Expose the application schema to the Supabase Data API. The default schema is `merces` and can be selected with `SUPABASE_SCHEMA`. Direct PostgreSQL is also available with `DATABASE_BACKEND=postgresql` and a runtime `DATABASE_URL`. [Supabase and schema setup](backend/SUPABASE.md)
+3. **Provision the database.** Build the API image and apply the checked-in schema before accepting traffic. The migration command needs `DATABASE_URL` with SQL access. In the Supabase REST setup the running API uses the Data API instead of that SQL connection.
 
-## Start local development
+   ```sh
+   docker build -f backend/Dockerfile -t merces-api .
+   docker run --rm --env-file .env.production.local merces-api python -m app.migrate
+   ```
 
-Requires Python 3.13, uv and Node.js/npm. No PostgreSQL server or hosted auth provider is needed.
+4. **Build and start the deployment.** Build `frontend/` with `APP_MODE=production` using `npm ci` and `npm run build`. Publish `frontend/dist/`. Run the API image on port 8000 within your deployment network. Set `APP_MODE=production`, `AUTH_MODE=oidc`, `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `FRONTEND_URL`, and your selected storage settings on the API. Supply secrets at runtime. Production rejects nonempty `DEV_*` settings.
+5. **Check the deployed path.** `/api/health` checks process liveness. Sign in through your configured provider, open the workspace, and issue and export a test invoice to check the full path. Use a separate identity client and database for staging. [API deployment details](backend/README.md#deployment)
 
-Install dependencies with `uv sync --locked` in `backend/` and `npm ci` in `frontend/`. Configure the ignored `backend/.env` from [the example](backend/.env.example), explicitly setting:
+Use [the environment template](backend/.env.example) as a variable reference and replace the example values with your own. The example `.env.production.local` path is ignored by Git.
 
-- `APP_MODE=development`, `AUTH_MODE=development`, `DATABASE_BACKEND=sqlite`
-- `DEV_DATABASE_PATH`: absolute SQLite file path, quoted if it contains spaces
-- `DEV_ACCOUNT_ID`: a UUID
-- `DEV_AUTH_SIGNING_KEY`: a random secret of at least 32 bytes
+## Project structure
 
-Leave `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, and `DATABASE_URL` empty/commented for SQLite. From `backend/`:
+| Path | Responsibility |
+| --- | --- |
+| [`frontend/src/`](frontend/src/) | React and Mantine workspace, draft editor, API client, and browser cache |
+| [`backend/app/main.py`](backend/app/main.py) | FastAPI application, mode-specific wiring, and HTTP middleware |
+| [`backend/app/invoices/`](backend/app/invoices/) | Draft and issuance rules, calculations, reporting, and PDF rendering |
+| [`backend/app/workspace/`](backend/app/workspace/) and [`backend/app/profiles/`](backend/app/profiles/) | Account settings, client records, and billing profiles |
+| [`record_transaction.py`](backend/app/record_transaction.py), [`SQLite`](backend/app/development/storage.py), and [`Supabase REST`](backend/app/supabase_rest.py) | Shared record operations and their storage implementations |
+| [`backend/app/oidc.py`](backend/app/oidc.py) and [`session_store.py`](backend/app/session_store.py) | OIDC code exchange, session cookies, CSRF checks, and session storage |
+| [`backend/supabase/migrations/`](backend/supabase/migrations/) | PostgreSQL schema, constraints, permissions, and database functions |
+| [`backend/tests/`](backend/tests/), [`backend/workflows/`](backend/workflows/), and [`frontend/tests/`](frontend/tests/) | API, integration, and Playwright browser tests |
+| [`Dockerfile`](Dockerfile), [`compose.yaml`](compose.yaml), and [`backend/Dockerfile`](backend/Dockerfile) | Local workspace packaging and the independent production API image |
 
-```powershell
-uv run --env-file .env python -m workflows.frontend
+### Account ownership and invoice integrity
+
+Both modes use the same `/api/v1` business routes and scope data to an internal account ID. Local mode resolves one account from the SQLite file. Production uses the OIDC Authorization Code flow with PKCE. The API maps the verified issuer and subject to an account ID and issues a revocable session cookie with `Secure`, `HttpOnly`, and `SameSite=Lax`. Production mutations check the request origin and a session CSRF token. The local Docker setup publishes only on loopback, and the local API checks the host and browser request origin.
+
+Draft updates use revision checks so stale saves can be detected. Issuance validates the saved draft and writes the invoice snapshot, sequence number, and idempotency result in one transaction. Issued content stays fixed when a client or billing profile changes. Payment status can still change, and PDFs are generated from the issued snapshot.
+
+`/docs` and `/openapi.json` describe the running mode. The checked-in [local contract](backend/openapi.local.json) requires no credentials. The [OIDC contract](backend/openapi.json) describes cookies, the browser login redirects, session responses, and the `Origin` and `X-CSRF-Token` headers. Regenerate both from `backend/` with `uv run --locked python -m app.export_openapi`. [API reference](backend/README.md#operations)
+
+## Development and verification
+
+Run backend tests and lint from `backend/` after `uv sync --locked`.
+
+```sh
+uv run --locked pytest -q
+uv run --locked ruff check .
+uv run --locked ruff format --check .
 ```
 
-Open http://127.0.0.1:5173. Development login/sign-up and OTP permit blank inputs. The local authentication service supplies renewable signed tokens; every protected API operation still verifies authentication and filters by the resolved account. Data stays in the configured SQLite file across restarts. Missing mode/configuration prevents startup. See [frontend setup and verification](frontend/README.md).
+PostgreSQL and PostgREST integration checks need disposable test services. Tests that require unavailable services report skips. Use the [backend test setup](backend/README.md#tests-and-verification) for those checks and the [dataset walkthrough](backend/workflows/README.md) for the API workflow runner.
 
-## Supabase REST database integration
+For browser checks, install Chromium with `npx playwright install chromium` from `frontend/` after `npm ci`. Use a dedicated workspace because the tests modify profiles, clients, and invoices. The following example starts an isolated Compose project. Run it from the repository root in a POSIX shell, or set the same environment variables in your shell.
 
-The database integration uses Supabase's REST Data API without a Supabase SDK.
-Application tables and sessions use `SUPABASE_SCHEMA` (default `merces`);
-only the backend holds the secret key. Cloud and self-hosted instances use the
-same schema initialization and REST storage code.
-See [setup, schema, access model and verification](backend/SUPABASE.md).
-All amounts are INR; domestic GST and unregistered/no-tax invoices are supported.
-Account-scoped caches and pooled REST connections speed up repeated navigation.
-The [Casdoor/OIDC guide](backend/AUTHENTICATION.md) covers implemented login,
-revocable sessions and permanent internal account ownership.
-
-Configure `backend/.env` with Supabase credentials and the optional development identity entries (including both development account UUIDs), then from `backend/`:
-
-```powershell
-uv run --env-file .env python -m app.migrate
-uv run --env-file .env python -m workflows.supabase
-uv run --env-file .env python -m workflows.frontend --account primary --port 5173
+```sh
+MERCES_PORT=8081 docker compose -p merces-test up --build -d --wait
+cd frontend
+MERCES_LOCAL_TEST=1 MERCES_WEB_URL=http://127.0.0.1:8081 npm run test:e2e -- \
+  workflows.spec.ts new-invoice.spec.ts invoice-integrity.spec.ts client-select.spec.ts tabs.spec.ts \
+  --grep-invert 'local authentication resolves|authentication service failures|the development gateway'
 ```
 
-In another terminal, start the second permanent development account:
+For signed development identities and the loopback OIDC test provider, see the [frontend verification guide](frontend/README.md) and [OIDC verification](backend/AUTHENTICATION.md#verification).
 
-```powershell
-uv run --env-file .env python -m workflows.frontend --account secondary --port 5174
-```
+## License status
 
-The migration command needs SQL access; skip it when initialization was already
-completed through Studio. Runtime REST operations do not need `DATABASE_URL`.
-
-The two browser workspaces use different signed development identities and the
-same hosted database. Real login uses the separately configured OIDC provider. Production
-configuration uses `APP_MODE=production` and refuses all `DEV_*` settings. No
-hosting is provisioned by these commands.
-
-## Checks
-
-Local API workflow, without external services:
-
-```powershell
-cd backend
-uv run pytest -q tests/test_development.py
-uv run python -m workflows.run --storage local-sqlite
-uv run ruff check .
-uv run ruff format --check .
-```
-
-The PostgreSQL integration suite is opt-in: configure `TEST_DATABASE_URL` in `.env` as described in the backend guide, then run `uv run --env-file .env pytest -q --tb=short`. Without it, SQL-dependent tests report explicit skips; they never silently select SQLite. These skips do not verify PostgreSQL behavior.
-
-For browser tests, launch a dedicated local test workspace, then from `frontend/`:
-
-```powershell
-npm run test:e2e
-npm run lint
-$env:APP_MODE='production'
-npm run build
-```
-
-Browser tests change their workspace's profiles and invoices. Use a separate development test path/account. Commit dependency lockfiles; keep credentials, signing keys and local database files out of Git.
+The project-wide source license is pending. The bundled India locations dataset has a [separate Open Database License notice](backend/app/data/india-locations.LICENSE).

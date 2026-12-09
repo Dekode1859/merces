@@ -450,3 +450,14 @@ def test_openapi_documents_cookie_auth_and_csrf(oidc_api):
     mutation = schema["paths"]["/api/v1/me"]["patch"]
     assert mutation["security"] == [{"CookieSession": []}]
     assert {p["name"] for p in mutation["parameters"]} >= {"Origin", "X-CSRF-Token"}
+    assert "403" in mutation["responses"]
+    session = schema["paths"]["/api/auth/session"]["get"]
+    assert session["security"] == [{"CookieSession": []}, {}]
+    assert session["responses"]["200"]["content"]["application/json"]["schema"]["anyOf"]
+    login = schema["paths"]["/api/auth/login"]["get"]["responses"]["303"]
+    assert {"Location", "Set-Cookie"} == login["headers"].keys()
+    logout = schema["paths"]["/api/auth/logout"]["post"]
+    assert {p["name"]: p["required"] for p in logout["parameters"]} == {
+        "Origin": True,
+        "X-CSRF-Token": False,
+    }

@@ -32,7 +32,10 @@ class ApiError(Exception):
 
 
 async def api_error_handler(request: Request, error: ApiError) -> JSONResponse:
-    headers = {"WWW-Authenticate": "Bearer"} if error.status == 401 else None
+    bearer_auth = getattr(request.app.state, "session_auth", None) is None
+    headers = (
+        {"WWW-Authenticate": "Bearer"} if error.status == 401 and bearer_auth else None
+    )
     return JSONResponse(
         status_code=error.status,
         content=ErrorResponse(
