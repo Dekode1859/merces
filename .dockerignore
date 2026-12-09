@@ -1,6 +1,7 @@
 # Both images build from the repository root. Include only their build inputs.
 **
 !Dockerfile
+!LICENSE
 !backend/
 !backend/Dockerfile
 !backend/pyproject.toml

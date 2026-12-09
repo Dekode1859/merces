@@ -1,6 +1,8 @@
 name: Build verification
 
 on:
+  push:
+    branches: [OSS]
   pull_request:
     types: [opened, synchronize, reopened]
 
@@ -8,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: build-${{ github.event.pull_request.number }}
+  group: build-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -30,6 +32,7 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
+      - run: npm audit --audit-level=high
       - run: npm run lint
       - run: npm run test:deployment
       - run: npm run build:pages
@@ -50,7 +53,58 @@ jobs:
         working-directory: backend
       - run: uv run ruff check .
         working-directory: backend
-      - run: uv run pytest -q tests/test_deployment.py tests/test_development.py
+      - run: uv run pytest -q tests/test_deployment.py tests/test_development.py tests/test_openapi.py tests/test_oidc.py
+        working-directory: backend
+      - run: |
+          uv run python -m app.export_openapi
+          git diff --exit-code -- openapi.json openapi.local.json
         working-directory: backend
       - run: docker build --file backend/Dockerfile --tag merces-api:check .
       - run: python backend/scripts/check_image.py merces-api:check
+
+  local:
+    name: Local Docker workflows
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      MERCES_LOCAL_TEST: '1'
+      MERCES_WEB_URL: http://127.0.0.1:8080
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: frontend/.node-version
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: docker compose up --build -d --wait
+      - run: npm ci
+        working-directory: frontend
+      - run: npx playwright install --with-deps chromium
+        working-directory: frontend
+      - run: npm run test:local
+        working-directory: frontend
+      - name: Verify SQLite persistence after replacing the container
+        run: |
+          snapshot() {
+            node --input-type=module -e '
+              const api = process.env.MERCES_WEB_URL + "/api/v1";
+              const get = async (path) => {
+                const response = await fetch(api + path);
+                if (!response.ok) throw new Error(`${path}: ${response.status}`);
+                return response.json();
+              };
+              const account = await get("/me");
+              const paid = await get("/invoices?payment_status=paid");
+              if (!paid.items.length) throw new Error("Expected a paid invoice from the workflow tests.");
+              console.log(JSON.stringify([account.id, paid.items[0].id, (await get("/drafts")).total]));
+            '
+          }
+          before=$(snapshot)
+          docker compose down
+          docker compose up -d --no-build --wait
+          after=$(snapshot)
+          test "$before" = "$after"
+      - if: failure()
+        run: docker compose logs
+      - if: always()
+        run: docker compose down --volumes

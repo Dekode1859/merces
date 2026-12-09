@@ -9,6 +9,7 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "test:e2e": "playwright test",
+    "test:local": "playwright test workflows.spec.ts new-invoice.spec.ts invoice-integrity.spec.ts client-select.spec.ts tabs.spec.ts --grep-invert \"local authentication resolves|authentication service failures|the development gateway\"",
     "contracts": "node scripts/generate-contracts.mjs",
     "build:pages": "npm run build && wrangler pages functions build --outdir .pages-functions --compatibility-date 2026-11-03",
     "test:deployment": "node --test tests/pages-proxy.test.mjs && playwright test runtime.spec.ts"
@@ -29,6 +30,6 @@
     "oxlint": "^1.88.0",
     "typescript": "~6.0.3",
     "vite": "^8.3.4",
-    "wrangler": "4.157.0"
+    "wrangler": "4.172.1"
   }
 }

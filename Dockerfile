@@ -23,6 +23,7 @@ COPY backend/pyproject.toml backend/uv.lock backend/.python-version ./
 RUN uv sync --locked --no-dev
 COPY backend/app ./app
 COPY --from=frontend /build/dist ./web
+COPY LICENSE ./
 
 RUN useradd --uid 10001 --no-create-home app && install -d -o app -g app /data
 USER app

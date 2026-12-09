@@ -1,6 +1,6 @@
 # Merces
 
-Merces is a self-hosted invoicing workspace for independent professionals in India. Manage clients and billing profiles, draft and issue INR invoices, download branded PDFs, and track payments. Merces supports domestic GST and invoices without GST.
+Merces is a source-available, self-hosted invoicing workspace for independent professionals in India. Manage clients and billing profiles, draft and issue INR invoices, download branded PDFs, and track payments. Merces supports domestic GST and invoices without GST.
 
 | Mode | Intended use | Storage and access |
 | --- | --- | --- |
@@ -92,13 +92,13 @@ For browser checks, install Chromium with `npx playwright install chromium` from
 ```sh
 MERCES_PORT=8081 docker compose -p merces-test up --build -d --wait
 cd frontend
-MERCES_LOCAL_TEST=1 MERCES_WEB_URL=http://127.0.0.1:8081 npm run test:e2e -- \
-  workflows.spec.ts new-invoice.spec.ts invoice-integrity.spec.ts client-select.spec.ts tabs.spec.ts \
-  --grep-invert 'local authentication resolves|authentication service failures|the development gateway'
+MERCES_LOCAL_TEST=1 MERCES_WEB_URL=http://127.0.0.1:8081 npm run test:local
 ```
 
 For signed development identities and the loopback OIDC test provider, see the [frontend verification guide](frontend/README.md) and [OIDC verification](backend/AUTHENTICATION.md#verification).
 
-## License status
+## License and commercial use
 
-The project-wide source license is pending. The bundled India locations dataset has a [separate Open Database License notice](backend/app/data/india-locations.LICENSE).
+Merces project code is available under the [PolyForm Noncommercial License 1.0.0](LICENSE). The license covers noncommercial use, modification, and sharing subject to its terms. Commercial use outside those permissions requires a separate written agreement. Contact the [maintainer](https://github.com/Dekode1859) for commercial licensing.
+
+Third-party material retains its own license. The bundled India locations dataset comes with a [separate Open Database License notice](backend/app/data/india-locations.LICENSE).

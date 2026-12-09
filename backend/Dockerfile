@@ -12,6 +12,7 @@ ENV WEB_CONCURRENCY=2
 COPY backend/pyproject.toml backend/uv.lock backend/.python-version ./
 RUN uv sync --locked --no-dev
 COPY backend/app ./app
+COPY LICENSE ./
 # Package schema files for `python -m app.migrate`; no database runs at build time.
 COPY backend/supabase/migrations ./supabase/migrations
 
