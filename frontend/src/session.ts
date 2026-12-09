@@ -1,6 +1,7 @@
 import { privateCache } from "./private-cache";
 
 export const OIDC_MODE = import.meta.env.VITE_AUTH_MODE === "oidc";
+export const LOCAL_MODE = import.meta.env.VITE_AUTH_MODE === "local";
 const base = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 let csrf: string | null = null;
 let expiry: ReturnType<typeof setTimeout> | undefined;
@@ -51,7 +52,7 @@ export async function sessionFetch(url: string, init: RequestInit = {}) {
   }
   if (version !== privateCache.sessionVersion) throw new Error("Account session changed.");
   const response = await fetch(url, { ...init, headers, credentials: "include" });
-  if (version === privateCache.sessionVersion) {
+  if (!LOCAL_MODE && version === privateCache.sessionVersion) {
     if (response.status === 401) endSession("expired");
     if (response.status === 403) endSession("forbidden");
   }

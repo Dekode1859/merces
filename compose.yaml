@@ -1,0 +1,10 @@
+services:
+  merces:
+    build: .
+    ports:
+      - "127.0.0.1:${MERCES_PORT:-8080}:8000"
+    volumes:
+      - data:/data
+
+volumes:
+  data:

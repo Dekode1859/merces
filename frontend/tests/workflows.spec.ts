@@ -6,6 +6,7 @@ import { money } from "../src/format";
 import { resolve } from "node:path";
 const evidence = (name: string) =>
   resolve(import.meta.dirname, "../../output", name);
+const localMode = process.env.MERCES_LOCAL_TEST === "1";
 
 // Run only against a dedicated development test workspace.
 test.beforeAll(async ({ request }) => {
@@ -23,10 +24,12 @@ test.beforeAll(async ({ request }) => {
 });
 
 async function enter(page: Page) {
-  await page.goto("/#/signup");
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
-  await expect(page).toHaveURL(/\/otp$/);
-  await page.getByRole("button", { name: "Continue to workspace" }).click();
+  await page.goto(localMode ? "/" : "/#/signup");
+  if (!localMode) {
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await expect(page).toHaveURL(/\/otp$/);
+    await page.getByRole("button", { name: "Continue to workspace" }).click();
+  }
   await expect(page.getByRole("heading", { name: /^Hello/ })).toBeVisible();
 }
 async function createClient(page: Page, name: string) {
@@ -93,21 +96,23 @@ test("decimal calculations and auth checks remain implemented", () => {
   ).toBe("1000.00");
 });
 
-test("guest routing, blank auth, profile, client, invoice, PDF and payment over real API", async ({
+test("workspace entry, profile, client, invoice, PDF and payment over real API", async ({
   page,
 }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto("/#/invoices");
-  await expect(page).toHaveURL(/\/login$/);
-  await page.goto("/");
-  await expect(
-    page.getByRole("heading", {
-      name: "Your work. Your invoice. All in order.",
-    }),
-  ).toBeVisible();
+  if (!localMode) {
+    await page.goto("/#/invoices");
+    await expect(page).toHaveURL(/\/login$/);
+    await page.goto("/");
+    await expect(page.getByRole("heading", { name: "Your work. Your invoice. All in order." })).toBeVisible();
+  }
   await enter(page);
-  await expect(page.getByRole("heading", { name: /^Hello/ })).toBeVisible();
+  if (localMode) {
+    await expect(page).toHaveURL(/\/home$/);
+    await expect(page.getByRole("button", { name: "Log out" })).toHaveCount(0);
+    expect(await page.evaluate(() => sessionStorage.getItem("merces-session"))).toBeNull();
+  }
   await page.getByRole("link", { name: "Profile", exact: true }).click();
   await page.getByLabel("Your name").fill("Alex");
   await page.getByLabel("Display name").fill("Independent Studio");
@@ -155,7 +160,8 @@ test("guest routing, blank auth, profile, client, invoice, PDF and payment over 
   await preview.getByRole("button", { name: "Download PDF" }).click();
   const pdf = await download;
   expect(pdf.suggestedFilename()).toMatch(/invoice-\d+\.pdf/);
-  await pdf.saveAs(evidence("frontend-invoice.pdf"));
+  if (!localMode) await pdf.saveAs(evidence("frontend-invoice.pdf"));
+  expect(await pdf.failure()).toBeNull();
   await preview.getByRole("button", { name: "Mark paid", exact: true }).click();
   const payment = page.getByRole("dialog").last();
   await expect(payment.getByLabel("Payment date")).not.toHaveValue("");
@@ -268,19 +274,12 @@ test("mobile layout, long client names, modal focus and empty auth remain usable
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/");
-  await expect(
-    page.getByRole("link", { name: "Sign up", exact: true }),
-  ).toBeVisible();
-  expect(
-    await page.evaluate(
-      () => document.documentElement.scrollWidth <= innerWidth,
-    ),
-  ).toBeTruthy();
-  await page.screenshot({
-    path: evidence("landing-mobile.png"),
-    fullPage: true,
-  });
+  if (!localMode) {
+    await page.goto("/");
+    await expect(page.getByRole("link", { name: "Sign up", exact: true })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+    await page.screenshot({ path: evidence("landing-mobile.png"), fullPage: true });
+  }
   await enter(page);
   expect(
     await page.evaluate(
@@ -296,7 +295,7 @@ test("mobile layout, long client names, modal focus and empty auth remain usable
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBeTruthy();
-  await page.screenshot({ path: evidence("home-mobile.png"), fullPage: true });
+  if (!localMode) await page.screenshot({ path: evidence("home-mobile.png"), fullPage: true });
   await page.locator("tbody .table-link").first().click();
   await expect(
     page.getByRole("dialog").getByRole("button", { name: "Download PDF" }),
@@ -323,7 +322,7 @@ test("mobile layout, long client names, modal focus and empty auth remain usable
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBeTruthy();
-  await page.screenshot({
+  if (!localMode) await page.screenshot({
     path: evidence("client-form-mobile.png"),
     fullPage: true,
   });
@@ -453,13 +452,19 @@ test("lost finalization response retries with one stable key and produces one in
     .getByRole("button", { name: "Finalize invoice", exact: true })
     .click();
   await expect(page.getByText(/Finalization status is unknown/)).toBeVisible();
-  await page.getByRole("button", { name: "Retry finalization" }).click();
+  if (localMode) {
+    await page.reload();
+    await expect(page.getByRole("heading", { name: /Invoice \d+ was issued/ })).toBeVisible();
+    await page.getByRole("button", { name: "Open invoice", exact: true }).click();
+  } else {
+    await page.getByRole("button", { name: "Retry finalization" }).click();
+  }
   await expect(
     page.getByRole("dialog").getByRole("button", { name: "Download PDF" }),
   ).toBeVisible();
   const after = await (await request.get("/api/v1/invoices")).json();
   expect(after.total).toBe(before.total + 1);
-  expect(keys).toHaveLength(3);
+  expect(keys).toHaveLength(localMode ? 2 : 3);
   expect(new Set(keys).size).toBe(1);
 });
 
@@ -509,9 +514,11 @@ test("an unavailable API is visible and never replaced by a successful local wri
   page,
 }) => {
   await page.route("**/api/**", (route) => route.abort("failed"));
-  await page.goto("/#/signup");
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
-  await page.getByRole("button", { name: "Continue to workspace" }).click();
+  await page.goto(localMode ? "/" : "/#/signup");
+  if (!localMode) {
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await page.getByRole("button", { name: "Continue to workspace" }).click();
+  }
   await expect(page.getByRole("alert").first()).toContainText(
     "Cannot reach the invoice API",
   );

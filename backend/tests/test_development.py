@@ -10,6 +10,59 @@ from app.main import create_app
 from app.runtime import Runtime
 
 
+def test_local_workspace_needs_no_credentials_and_keeps_its_account(tmp_path):
+    runtime = Runtime.environment(
+        {
+            "APP_MODE": "local",
+            "LOCAL_DATABASE_PATH": str(tmp_path / "workspace.sqlite3"),
+        }
+    )
+    origin = "http://127.0.0.1:5173"
+    with TestClient(
+        create_app(runtime=runtime), base_url=origin, client=("127.0.0.1", 50000)
+    ) as client:
+        owner = client.get("/api/v1/me").json()["id"]
+        assert (
+            client.patch(
+                "/api/v1/me",
+                json={"display_name": "Local owner"},
+                headers={"Origin": origin},
+            ).status_code
+            == 200
+        )
+        assert client.get("/api/auth/session").status_code == 404
+        assert (
+            client.patch(
+                "/api/v1/me",
+                json={"display_name": "Other"},
+                headers={"Origin": "http://localhost:8000"},
+            ).status_code
+            == 403
+        )
+        assert (
+            client.get(
+                "/api/v1/me", headers={"Sec-Fetch-Site": "cross-site"}
+            ).status_code
+            == 403
+        )
+        assert (
+            client.get("/api/v1/me", headers={"Host": "example.test"}).status_code
+            == 400
+        )
+
+    with TestClient(
+        create_app(runtime=runtime), base_url=origin, client=("127.0.0.1", 50000)
+    ) as client:
+        account = client.get("/api/v1/me").json()
+        assert account["id"] == owner
+        assert account["display_name"] == "Local owner"
+
+    with TestClient(
+        create_app(runtime=runtime), base_url=origin, client=("192.0.2.1", 50000)
+    ) as client:
+        assert client.get("/api/v1/me").status_code == 403
+
+
 @pytest.fixture
 def local_runtime(tmp_path):
     return Runtime.environment(
@@ -66,6 +119,15 @@ def test_india_locations_are_local_authenticated_and_consistent(local_runtime):
     [
         ({}, "APP_MODE"),
         ({"APP_MODE": "invalid"}, "APP_MODE"),
+        (
+            {"APP_MODE": "local", "DATABASE_BACKEND": "supabase-rest"},
+            "Local mode requires",
+        ),
+        ({"APP_MODE": "local", "AUTH_MODE": "oidc"}, "Local mode requires"),
+        (
+            {"APP_MODE": "local", "LOCAL_DATABASE_PATH": "relative.sqlite3"},
+            "LOCAL_DATABASE_PATH",
+        ),
         ({"APP_MODE": "development"}, "Local OIDC requires"),
         ({"APP_MODE": "production"}, "Production requires"),
         (

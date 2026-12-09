@@ -1,6 +1,6 @@
-# Coolify builds backend/Dockerfile with the repository root as its context.
-# Send only the runtime sources, locked dependencies and migration assets.
+# Both images build from the repository root. Include only their build inputs.
 **
+!Dockerfile
 !backend/
 !backend/Dockerfile
 !backend/pyproject.toml
@@ -11,5 +11,16 @@
 !backend/supabase/
 !backend/supabase/migrations/
 !backend/supabase/migrations/*.sql
+!frontend/
+!frontend/package.json
+!frontend/package-lock.json
+!frontend/index.html
+!frontend/vite.config.ts
+!frontend/development-auth.ts
+!frontend/tsconfig*.json
+!frontend/public/
+!frontend/public/favicon.svg
+!frontend/src/
+!frontend/src/**
 **/__pycache__/
 **/*.pyc

@@ -2,7 +2,7 @@ import { ActionIcon, Alert, Menu, Tooltip, useComputedColorScheme, useMantineCol
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { privateCache } from "./private-cache";
-import { OIDC_MODE, resetSession, sessionInfo, signOut } from "./session";
+import { LOCAL_MODE, OIDC_MODE, resetSession, sessionInfo, signOut } from "./session";
 import type { Client, Draft, Invoice, SettingsPatch } from "./contracts";
 import { Auth, Landing } from "./Auth";
 import { Editor } from "./Editor";
@@ -31,7 +31,7 @@ function App() {
   const colorScheme = useComputedColorScheme("light");
   const [route, setRoute] = useState(path),
     [signedIn, setSignedIn] = useState(
-      () => !OIDC_MODE && sessionStorage.getItem("merces-session") === "active",
+      () => LOCAL_MODE || (!OIDC_MODE && sessionStorage.getItem("merces-session") === "active"),
     ),
     [authReady, setAuthReady] = useState(!OIDC_MODE),
     [authAttempt, setAuthAttempt] = useState(0),
@@ -145,6 +145,7 @@ function App() {
     return () => { active = false; };
   }, [authAttempt]);
   useEffect(() => {
+    if (LOCAL_MODE) return;
     const ended = (event: Event) => {
       if (event instanceof CustomEvent && event.detail === "expired" && activeAccount.current && !loggingOut.current) {
         const id = activeRoute.current.split("/")[2];
@@ -367,7 +368,7 @@ function App() {
                 <strong>{name || email || "Your account"}</strong>
                 {name && email && <small>{email}</small>}
               </div>
-              <Menu position="top-end" withinPortal>
+              {!LOCAL_MODE && <Menu position="top-end" withinPortal>
                 <Menu.Target>
                   <ActionIcon variant="subtle" className="icon-button" aria-label="Log out" disabled={authBusy}>↪</ActionIcon>
                 </Menu.Target>
@@ -379,7 +380,7 @@ function App() {
                     if (!dirty.current || window.confirm("Log out of all devices with unsaved changes?")) void logout(true);
                   }}>Log out of all devices</Menu.Item>}
                 </Menu.Dropdown>
-              </Menu>
+              </Menu>}
             </div>
           </div>
         </aside>

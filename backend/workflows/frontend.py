@@ -17,8 +17,17 @@ def main():
         "--account", choices=("primary", "secondary"), default="primary"
     )
     parser.add_argument("--port", type=int, default=5173)
+    parser.add_argument(
+        "--local",
+        action="store_true",
+        help="Open a SQLite workspace without signing in.",
+    )
     args = parser.parse_args()
     environment = dict(os.environ)
+    if args.local:
+        environment["APP_MODE"] = "local"
+    if environment.get("APP_MODE") == "local" and args.account == "secondary":
+        parser.error("Local mode has one workspace per database.")
     if args.account == "secondary":
         if not environment.get("DEV_SECOND_ACCOUNT_ID"):
             raise RuntimeError("Secondary login requires DEV_SECOND_ACCOUNT_ID.")
@@ -26,8 +35,8 @@ def main():
             raise RuntimeError("Development accounts must have different UUIDs.")
         environment["DEV_ACCOUNT_ID"] = environment["DEV_SECOND_ACCOUNT_ID"]
     runtime = Runtime.environment(environment)
-    if runtime.mode != "development":
-        raise RuntimeError("This launcher requires APP_MODE=development.")
+    if runtime.mode not in ("local", "development"):
+        raise RuntimeError("This launcher requires APP_MODE=local or development.")
     frontend = Path(__file__).resolve().parents[2] / "frontend"
     node = shutil.which("node")
     vite = frontend / "node_modules" / "vite" / "bin" / "vite.js"
@@ -35,9 +44,8 @@ def main():
         raise RuntimeError("Install Node.js and run npm ci in frontend/ first.")
     with running_server(create_app(runtime=runtime)) as base_url:
         environment["MERCES_API_TARGET"] = base_url
-        print(
-            f"merces {args.account} workspace: http://127.0.0.1:{args.port}", flush=True
-        )
+        workspace = "local" if runtime.mode == "local" else args.account
+        print(f"merces {workspace} workspace: http://127.0.0.1:{args.port}", flush=True)
         process = subprocess.Popen(
             [
                 node,

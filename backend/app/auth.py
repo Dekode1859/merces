@@ -72,6 +72,9 @@ def current_account(
         raise ApiError(
             503, "CONFIGURATION_REQUIRED", request.app.state.configuration_error
         )
+    if local_account := getattr(request.app.state, "local_account", None):
+        request.state.account = local_account
+        return local_account
     session_auth = getattr(request.app.state, "session_auth", None)
     if session_auth is not None:
         account = session_auth.authenticate(request, credentials)

@@ -7,12 +7,13 @@ from fastapi import Depends, FastAPI, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.openapi.utils import get_openapi
 from starlette.exceptions import HTTPException
 from starlette.routing import Match
 
 from app.assets import AssetRepository, asset_router
-from app.auth import SupabaseIdentityVerifier, bearer, current_account
+from app.auth import Identity, SupabaseIdentityVerifier, bearer, current_account
 from app.cache import TTLCache
 from app.database import PostgresDatabase
 from app.errors import (
@@ -38,6 +39,7 @@ def create_app(
     database_url: str | None = None,
     supabase_url: str | None = None,
     runtime: Runtime | None = None,
+    allow_container_peers: bool = False,
 ) -> FastAPI:
     configuration_error = None
     if runtime is None:
@@ -62,6 +64,11 @@ def create_app(
     async def lifespan(application):
         if configuration_error:
             raise RuntimeError(configuration_error)
+        if runtime.mode == "local":
+            application.state.local_account = await run_in_threadpool(
+                accounts.resolve_account,
+                Identity(issuer="merces:local", subject="owner"),
+            )
         if rest_store:
             rest_store.api.open()
         try:
@@ -75,7 +82,10 @@ def create_app(
     application.add_exception_handler(ApiError, api_error_handler)
     application.add_exception_handler(RequestValidationError, validation_error_handler)
     application.add_exception_handler(HTTPException, http_error_handler)
-    if runtime.mode == "development" or runtime.database_backend == "supabase-rest":
+    if (
+        runtime.mode in ("local", "development")
+        or runtime.database_backend == "supabase-rest"
+    ):
         from app.record_repositories import (
             RecordAssets,
             RecordProfiles,
@@ -97,9 +107,7 @@ def create_app(
             from app.development.storage import LocalStore
 
             if not runtime.local_path:
-                raise RuntimeError(
-                    "Development requires explicit storage configuration."
-                )
+                raise RuntimeError("SQLite requires explicit storage configuration.")
             store = LocalStore(runtime.local_path)
         profiles: Profiles = RecordProfiles(store)
         accounts = RecordWorkspace(store)
@@ -113,7 +121,9 @@ def create_app(
         invoices = InvoiceRepository(database)
 
     application.state.session_auth = None
-    if runtime.auth_mode == "oidc":
+    if runtime.mode == "local":
+        verifier = None
+    elif runtime.auth_mode == "oidc":
         from app.oidc import OidcService
         from app.session_store import (
             PostgresSessionStore,
@@ -211,7 +221,32 @@ def create_app(
     ]
     if runtime.auth_mode == "oidc":
         origins = [runtime.oidc.frontend_url]
-    if origins:
+    if runtime.mode == "local":
+
+        @application.middleware("http")
+        async def local_requests(request: Request, call_next):
+            origin = request.headers.get("origin")
+            local_peer = request.client is not None and request.client.host in (
+                "127.0.0.1",
+                "::1",
+            )
+            cross_origin = request.url.path.startswith("/api/") and (
+                request.headers.get("sec-fetch-site") in ("cross-site", "same-site")
+                or (
+                    origin is not None and origin != f"http://{request.headers['host']}"
+                )
+            )
+            # Compose publishes the container's bridge listener on host loopback.
+            if (not allow_container_peers and not local_peer) or cross_origin:
+                return await api_error_handler(
+                    request, ApiError(403, "FORBIDDEN", "Local access is required.")
+                )
+            return await call_next(request)
+
+        application.add_middleware(
+            TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"]
+        )
+    elif origins:
         application.add_middleware(
             CORSMiddleware,
             allow_origins=origins,

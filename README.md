@@ -7,6 +7,26 @@ Implementation follows the [Notion project](https://app.notion.com/p/3e0e619fcae
 - `backend/`: FastAPI invoice service, signed authentication, account-scoped storage, finalization and PDF generation.
 - `frontend/`: React/Vite workspace with Home, Clients, Invoices, draft editing, payment tracking and profiles/settings.
 
+## Run the local workspace
+
+With Docker Engine 28+ and Docker Compose, run from the repository root:
+
+```sh
+docker compose up --build -d
+```
+
+Open [the Docker dashboard](http://127.0.0.1:8080). The image serves the UI and API on one localhost port. There is no sign-in or `.env` setup. Set `MERCES_PORT` in your shell beforehand if port 8080 is in use. The Compose `data` volume holds the SQLite workspace separately from the source checkout. `docker compose down` stops the app and keeps the workspace. The `--volumes` option deletes it.
+
+### Run from source
+
+Requires Python 3.13, uv and Node.js/npm. Install dependencies with `uv sync --locked` in `backend/` and `npm ci` in `frontend/`. Then run from `backend/`:
+
+```sh
+uv run --locked python -m workflows.frontend --local
+```
+
+Open [the local dashboard](http://127.0.0.1:5173). The local workspace runs on loopback and needs no `.env`, credentials, or sign-in. It stores data in `.local/merces.sqlite3` at the repository root and reopens the same workspace after a restart. Set `LOCAL_DATABASE_PATH` to an absolute `.sqlite` or `.sqlite3` path for a separate workspace, or use `--port` to select another localhost port. Stop the launcher before copying the SQLite database for a backup.
+
 ## Environment configuration
 
 [backend/.env.example](backend/.env.example) is the single template for backend,

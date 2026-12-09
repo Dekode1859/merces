@@ -28,11 +28,36 @@ class Runtime:
     def environment(cls, env: Mapping[str, str]):
         schema = configured_schema(env)
         mode = env.get("APP_MODE", "")
-        if mode not in ("development", "staging", "production"):
+        if mode not in ("local", "development", "staging", "production"):
             raise RuntimeError(
-                "APP_MODE must be development, staging or production. Set development "
-                "with DEV_DATABASE_PATH, DEV_ACCOUNT_ID and DEV_AUTH_SIGNING_KEY, "
+                "APP_MODE must be local, development, staging or production. "
+                "Set development with DEV_DATABASE_PATH, DEV_ACCOUNT_ID and "
+                "DEV_AUTH_SIGNING_KEY, "
                 "or launch production with DATABASE_URL and SUPABASE_URL."
+            )
+        if mode == "local":
+            if (
+                env.get("AUTH_MODE", "local") != "local"
+                or env.get("DATABASE_BACKEND", "sqlite") != "sqlite"
+            ):
+                raise RuntimeError("Local mode requires local identity and SQLite.")
+            if any(
+                env.get(key)
+                for key in ("DATABASE_URL", "SUPABASE_URL", "SUPABASE_SECRET_KEY")
+            ) or any(value for key, value in env.items() if key.startswith("DEV_")):
+                raise RuntimeError(
+                    "Local mode refuses hosted database and DEV_* settings."
+                )
+            path = Path(
+                env.get("LOCAL_DATABASE_PATH")
+                or Path(__file__).resolve().parents[2] / ".local" / "merces.sqlite3"
+            )
+            if not path.is_absolute() or path.suffix not in (".sqlite", ".sqlite3"):
+                raise RuntimeError(
+                    "LOCAL_DATABASE_PATH must be an absolute .sqlite/.sqlite3 path."
+                )
+            return cls(
+                mode, local_path=path, database_backend="sqlite", auth_mode="local"
             )
         deployed = mode in ("staging", "production")
         auth_mode = env.get(
