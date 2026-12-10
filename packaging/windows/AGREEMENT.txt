@@ -1,0 +1,9 @@
+Merces desktop preview agreement
+
+Merces is built by Dekode1859. This preview is distributed under the
+PolyForm Noncommercial License 1.0.0, reproduced below.
+
+Merces stores your workspace, including invoices, clients, and billing
+settings, in the data folder you select. Uninstalling Merces leaves that
+folder in place. If this PC needs the WebView2 Runtime, Setup downloads
+it from Microsoft.

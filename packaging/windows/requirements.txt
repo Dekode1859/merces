@@ -1,0 +1,5 @@
+spiritus[bundle] @ git+https://github.com/Dekode1859/spiritus.git@v0.0.37
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.11
+pythonnet==3.1.0
+pywebview==6.2.1

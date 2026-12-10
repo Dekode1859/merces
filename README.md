@@ -9,6 +9,22 @@ Merces is a source-available, self-hosted invoicing workspace for independent pr
 
 ## Run locally
 
+### Windows desktop preview
+
+Run the Windows x64 setup EXE and launch Merces from the Start menu. Setup keeps invoices, clients, and settings in the existing workspace or uses %LOCALAPPDATA%\Merces\Data for a new one. To use a different location, select **Choose a different folder for invoice data**. Browse to a parent folder and Setup creates a Merces Data folder inside it. Uninstalling Merces preserves the workspace.
+
+Setup installs Microsoft's WebView2 Runtime if it is missing, which requires an internet connection.
+
+To build the installer, install x64 Python 3.13, uv, the Node.js version in [the frontend version file](frontend/.node-version), and Inno Setup 6. From PowerShell at the repository root, run
+
+~~~powershell
+.\packaging\windows\build.ps1 -Version 0.1.0
+~~~
+
+Pass -Iscc to supply a custom path to ISCC.exe. The setup EXE is written to output/windows/. Each build includes [the preview agreement](packaging/windows/AGREEMENT.txt) and [the repository license](LICENSE) as they appear at build time.
+
+### Docker
+
 Install Docker with Compose. Use Docker Engine 28 or newer for the [localhost port binding](https://docs.docker.com/engine/network/port-publishing/). From the repository root, run
 
 ```sh
