@@ -1,0 +1,83 @@
+name: Windows installer release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Windows x64 installer
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Verify release tag
+        id: version
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_NAME -cnotmatch '^v(\d+\.\d+\.\d+)$') {
+            throw 'Use a release tag in the form vMAJOR.MINOR.PATCH.'
+          }
+          $version = $Matches[1]
+          git merge-base --is-ancestor HEAD refs/remotes/origin/OSS
+          if ($LASTEXITCODE -ne 0) { throw 'The installer release must come from the OSS branch.' }
+          "number=$version" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: frontend/.node-version
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+          architecture: x64
+
+      - run: python -m pip install uv==0.12.5
+
+      - name: Bundle Merces and compile setup
+        shell: pwsh
+        env:
+          MERCES_VERSION: ${{ steps.version.outputs.number }}
+        run: ./packaging/windows/build.ps1 -Version $env:MERCES_VERSION
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: merces-windows-x64
+          path: output/windows/Merces-${{ steps.version.outputs.number }}-windows-x64-setup.exe
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    name: Publish installer to GitHub Releases
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: merces-windows-x64
+          path: release
+
+      - name: Publish release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          version="${RELEASE_TAG#v}"
+          installer="release/Merces-${version}-windows-x64-setup.exe"
+          gh release create "$RELEASE_TAG" "$installer" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --title "Merces $version" \
+            --notes 'Windows x64 desktop installer for Merces.'
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json url,isDraft,assets
