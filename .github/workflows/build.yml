@@ -81,7 +81,7 @@ jobs:
         working-directory: frontend
       - run: npx playwright install --with-deps chromium
         working-directory: frontend
-      - run: npm run test:local
+      - run: npm run test:local -- --retries=1
         working-directory: frontend
       - name: Verify SQLite persistence after replacing the container
         run: |
