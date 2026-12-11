@@ -7,6 +7,7 @@ import type { Client, Draft, Invoice, SettingsPatch } from "./contracts";
 import { Auth, Landing } from "./Auth";
 import { Editor } from "./Editor";
 import { NewInvoice } from "./NewInvoice";
+import { DesktopUpdate } from "./DesktopUpdate";
 import { FinalizationRecovery } from "./FinalizationRecovery";
 import {
   clearDraftRecovery, clearFinalization, latestFinalization, readDraftRecovery, readFinalization, saveDraftRecovery,
@@ -413,6 +414,11 @@ function App() {
           </div>
           <div className="page-content">
             <ErrorNotice error={error} retry={() => location.reload()} />
+            {import.meta.env.VITE_MERCES_DESKTOP === "true" && <DesktopUpdate
+              allowed={!working && !finalization && !clientForm && !payment && !preview
+                && ["home", "clients", "invoices", "draft"].includes(section)}
+              hasUnsavedWork={() => dirty.current}
+            />}
             {working && <p role="status">Opening workspace…</p>}
             {pendingInvoice && <Alert className="notice" title="Invoice finalization needs a check">
               <a href={`#/draft/${pendingInvoice.draftId}`}>Check finalization</a>

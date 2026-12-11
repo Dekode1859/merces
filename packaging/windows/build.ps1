@@ -3,7 +3,8 @@ param(
     [Parameter(Mandatory)]
     [ValidatePattern('^\d+\.\d+\.\d+$')]
     [string] $Version,
-    [string] $Iscc
+    [string] $Iscc,
+    [string] $PublisherSubject
 )
 
 $ErrorActionPreference = 'Stop'
@@ -33,6 +34,7 @@ function Invoke-Checked {
 $stage = Join-Path $output ("build-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $stage | Out-Null
 $oldMode = $env:APP_MODE
+$oldDesktop = $env:VITE_MERCES_DESKTOP
 $oldEnvironment = $env:UV_PROJECT_ENVIRONMENT
 try {
     $env:UV_PROJECT_ENVIRONMENT = Join-Path $stage '.venv'
@@ -44,6 +46,7 @@ try {
     Push-Location (Join-Path $repo 'frontend')
     try {
         $env:APP_MODE = 'local'
+        $env:VITE_MERCES_DESKTOP = if ($PublisherSubject) { 'true' } else { 'false' }
         Invoke-Checked npm.cmd ci
         & npm.cmd run build -- --outDir (Join-Path $stage 'web')
         if ($LASTEXITCODE -ne 0) {
@@ -54,7 +57,12 @@ try {
     }
 
     Copy-Item -LiteralPath (Join-Path $repo 'backend/app') -Destination $stage -Recurse
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'launch.py'), (Join-Path $repo 'LICENSE') -Destination $stage
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'launch.py'), (Join-Path $PSScriptRoot 'desktop_update.py'), (Join-Path $repo 'LICENSE') -Destination $stage
+    $desktopBuild = @{
+        version = $Version
+        publisher = $PublisherSubject
+    } | ConvertTo-Json -Compress
+    [IO.File]::WriteAllText((Join-Path $stage 'desktop-build.json'), $desktopBuild)
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'assets/merces.ico') -Destination $stage
     $fonts = Join-Path $env:UV_PROJECT_ENVIRONMENT 'Lib/site-packages/reportlab/fonts'
     Copy-Item -LiteralPath $fonts -Destination (Join-Path $stage 'reportlab-fonts') -Recurse
@@ -75,6 +83,7 @@ try {
         $bundleArgs = @(
             '-m', 'spiritus', 'bundle', '--entrypoint', 'launch.py', '--name', 'Merces', '--app-id', 'merces',
             '--app-version', $Version, '--icon', 'merces.ico', '--data', 'web=web', '--data', 'app/data=app/data',
+            '--data', 'desktop-build.json=.',
             '--data', 'reportlab-fonts=reportlab/fonts', '--hidden-import', 'uvicorn.loops.asyncio',
             '--hidden-import', 'uvicorn.protocols.http.h11_impl', '--hidden-import', 'uvicorn.lifespan.on'
         )
@@ -87,6 +96,7 @@ try {
     Invoke-Checked $Iscc "/DStage=$stage" "/DVersion=$Version" "/O$output" (Join-Path $PSScriptRoot 'Merces.iss')
 } finally {
     $env:APP_MODE = $oldMode
+    $env:VITE_MERCES_DESKTOP = $oldDesktop
     $env:UV_PROJECT_ENVIRONMENT = $oldEnvironment
     $resolvedStage = (Resolve-Path -LiteralPath $stage).Path
     $resolvedOutput = (Resolve-Path -LiteralPath $output).Path

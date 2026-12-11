@@ -15,10 +15,12 @@ Run the Windows x64 setup EXE and launch Merces from the Start menu. Setup keeps
 
 Setup installs Microsoft's WebView2 Runtime if it is missing, which requires an internet connection.
 
+To upgrade to 0.1.2, close Merces and run the Windows x64 installer from [GitHub Releases](https://github.com/Dekode1859/merces/releases). Keep your existing installation and data folders. The Windows preview installer is unsigned and updates are installed manually.
+
 To build the installer, install x64 Python 3.13, uv, the Node.js version in [the frontend version file](frontend/.node-version), and Inno Setup 6. From PowerShell at the repository root, run
 
 ~~~powershell
-.\packaging\windows\build.ps1 -Version 0.1.0
+.\packaging\windows\build.ps1 -Version 0.1.2
 ~~~
 
 Pass -Iscc to supply a custom path to ISCC.exe. The setup EXE is written to output/windows/. Each build includes [the preview agreement](packaging/windows/AGREEMENT.txt) and [the repository license](LICENSE) as they appear at build time.

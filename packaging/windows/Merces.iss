@@ -16,6 +16,7 @@ DefaultGroupName=Merces
 DisableProgramGroupPage=yes
 DisableWelcomePage=no
 PrivilegesRequired=lowest
+SetupMutex=Dekode1859.Merces.Setup
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
@@ -51,15 +52,57 @@ Name: "customdata"; Description: "Choose a different folder for invoice data"; F
 Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
 
 [Run]
-Filename: "{app}\Merces.exe"; Description: "Launch Merces"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Merces.exe"; Parameters: "--after-setup"; Description: "Launch Merces"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Merces.exe"; Parameters: "--after-setup"; Flags: nowait skipifnotsilent; Check: IsMercesUpdate
 
 [Code]
 const
   WebViewKey = 'Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}';
+  SynchronizeProcess = $00100000;
+  ErrorInvalidParameter = 87;
+  WaitObject0 = 0;
 
 var
   DefaultData: String;
   DataPage: TInputDirWizardPage;
+
+function OpenProcess(Access: LongWord; InheritHandle: Boolean; ProcessId: LongWord): THandle;
+  external 'OpenProcess@kernel32.dll stdcall';
+function WaitForSingleObject(Handle: THandle; Milliseconds: LongWord): LongWord;
+  external 'WaitForSingleObject@kernel32.dll stdcall';
+function CloseHandle(Handle: THandle): Boolean;
+  external 'CloseHandle@kernel32.dll stdcall';
+
+function UpdateProcessId: String;
+begin
+  Result := ExpandConstant('{param:MERCESUPDATEPID}');
+end;
+
+function IsMercesUpdate: Boolean;
+begin
+  Result := UpdateProcessId <> '';
+end;
+
+function WaitForMerces: Boolean;
+var
+  ProcessId: Integer;
+  Handle: THandle;
+begin
+  Result := False;
+  ProcessId := StrToIntDef(UpdateProcessId, 0);
+  if ProcessId <= 0 then
+    Exit;
+  Handle := OpenProcess(SynchronizeProcess, False, ProcessId);
+  if Handle = 0 then
+    Result := DLLGetLastError = ErrorInvalidParameter
+  else
+  try
+    Result := WaitForSingleObject(Handle, 60000) = WaitObject0;
+  finally
+    CloseHandle(Handle);
+  end;
+  Result := Result and not CheckForMutexes('Dekode1859.Merces.Running');
+end;
 
 procedure InitializeWizard;
 begin
@@ -80,7 +123,7 @@ end;
 
 function SelectedDataDirectory: String;
 begin
-  if WizardIsTaskSelected('customdata') then
+  if not IsMercesUpdate and WizardIsTaskSelected('customdata') then
     Result := Trim(DataPage.Values[0])
   else
     Result := DefaultData;
@@ -149,6 +192,17 @@ var
   DataDir, Probe: String;
   ExitCode: Integer;
 begin
+  if IsMercesUpdate then
+  begin
+    Result := 'Close Merces before installing the update.';
+    if not WaitForMerces then
+      Exit;
+    if not FileExists(AddBackslash(WizardDirValue) + 'Merces.exe') then
+    begin
+      Result := 'Setup could not find the existing Merces installation.';
+      Exit;
+    end;
+  end;
   Result := ValidateDataDirectory;
   if Result <> '' then
     Exit;

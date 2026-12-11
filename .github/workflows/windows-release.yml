@@ -76,8 +76,15 @@ jobs:
         run: |
           set -euo pipefail
           version="${RELEASE_TAG#v}"
-          installer="release/Merces-${version}-windows-x64-setup.exe"
+          asset="Merces-${version}-windows-x64-setup.exe"
+          installer="release/$asset"
+          notes='Unsigned Windows x64 desktop installer for Merces. To upgrade, close Merces and run Setup. Keep your existing installation and data folders.'
           gh release create "$RELEASE_TAG" "$installer" --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --title "Merces $version" \
-            --notes 'Windows x64 desktop installer for Merces.'
+            --draft --verify-tag --title "Merces $version" --notes "$notes"
+          release_id="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json databaseId --jq .databaseId)"
+          assets="$(gh api "repos/$GITHUB_REPOSITORY/releases/$release_id/assets")"
+          digest="$(jq -r --arg asset "$asset" '.[] | select(.name == $asset) | .digest' <<< "$assets")"
+          expected="sha256:$(sha256sum "$installer" | cut -d' ' -f1)"
+          [[ "$digest" == "$expected" ]]
+          gh release edit "$RELEASE_TAG" --draft=false --repo "$GITHUB_REPOSITORY"
           gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json url,isDraft,assets
