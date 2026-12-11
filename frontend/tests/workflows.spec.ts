@@ -7,6 +7,7 @@ import { resolve } from "node:path";
 const evidence = (name: string) =>
   resolve(import.meta.dirname, "../../output", name);
 const localMode = process.env.MERCES_LOCAL_TEST === "1";
+const desktopOnboarding = process.env.MERCES_DESKTOP_TEST === "1";
 
 // Run only against a dedicated development test workspace.
 test.beforeAll(async ({ request }) => {
@@ -98,6 +99,7 @@ test("decimal calculations and auth checks remain implemented", () => {
 
 test("workspace entry, profile, client, invoice, PDF and payment over real API", async ({
   page,
+  request,
 }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -113,16 +115,46 @@ test("workspace entry, profile, client, invoice, PDF and payment over real API",
     await expect(page.getByRole("button", { name: "Log out" })).toHaveCount(0);
     expect(await page.evaluate(() => sessionStorage.getItem("merces-session"))).toBeNull();
   }
-  await page.getByRole("link", { name: "Profile", exact: true }).click();
-  await page.getByLabel("Your name").fill("Alex");
-  await page.getByLabel("Display name").fill("Independent Studio");
-  await page.getByLabel("Address line 1").fill("12 Studio Road");
-  await chooseOption(page.getByRole("combobox", { name: "State / Union territory", exact: true }), "Maharashtra");
-  await chooseOption(page.getByRole("combobox", { name: "City", exact: true }), "Mumbai");
-  await page
-    .getByRole("button", { name: "Save billing profile", exact: true })
-    .click();
-  await expect(page.getByText("Billing and tax profiles saved.")).toBeVisible();
+  const onboarding = page.getByRole("dialog", { name: "Set up your billing profile" });
+  if (desktopOnboarding) {
+    expect((await request.get("/api/v1/issuer-profile")).status()).toBe(404);
+    await expect(onboarding).toBeVisible();
+    await onboarding.getByRole("button", { name: "Set up later" }).click();
+    await expect(onboarding).not.toBeVisible();
+    await page.getByRole("link", { name: "Profile", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Your profile" })).toBeVisible();
+    await page.getByRole("link", { name: "Home", exact: true }).click();
+    await expect(onboarding).not.toBeVisible();
+    await page.reload();
+    await expect(onboarding).toBeVisible();
+  } else {
+    await page.getByRole("link", { name: "Profile", exact: true }).click();
+  }
+  const profile = desktopOnboarding ? onboarding : page;
+  await profile.getByLabel("Your name").fill("Alex");
+  await profile.getByLabel("Display name").fill("Independent Studio");
+  await profile.getByLabel("Address line 1").fill("12 Studio Road");
+  await chooseOption(profile.getByRole("combobox", { name: "State / Union territory", exact: true }), "Maharashtra");
+  await chooseOption(profile.getByRole("combobox", { name: "City", exact: true }), "Mumbai");
+  await profile.getByRole("button", { name: "Save billing profile", exact: true }).click();
+  if (desktopOnboarding) {
+    await expect(onboarding).not.toBeVisible();
+    await expect(page.getByRole("heading", { name: "Hello, Alex." })).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Hello, Alex." })).toBeVisible();
+    await expect(onboarding).not.toBeVisible();
+
+    // An older, unnamed billing profile should open with its saved details intact.
+    expect((await request.patch("/api/v1/issuer-profile", { data: { display_name: "" } })).ok()).toBeTruthy();
+    await page.reload();
+    await expect(onboarding.getByLabel("Your name")).toHaveValue("Alex");
+    await expect(onboarding.getByLabel("Address line 1")).toHaveValue("12 Studio Road");
+    await onboarding.getByLabel("Display name").fill("Studio Alex");
+    await onboarding.getByRole("button", { name: "Save billing profile", exact: true }).click();
+    await expect(onboarding).not.toBeVisible();
+  } else {
+    await expect(page.getByText("Billing and tax profiles saved.")).toBeVisible();
+  }
   await expect(page.locator(".account-row strong")).toHaveText("Alex");
   const name = `Acme ${Date.now()}`;
   await createClient(page, name);
@@ -148,6 +180,9 @@ test("workspace entry, profile, client, invoice, PDF and payment over real API",
     "Design consultation",
   );
   await page.getByRole("button", { name: "Review invoice" }).click();
+  const finalized = page.waitForResponse((response) =>
+    response.url().endsWith("/finalize") && response.request().method() === "POST"
+  );
   await page
     .getByRole("button", { name: "Finalize invoice", exact: true })
     .click();
@@ -156,6 +191,10 @@ test("workspace entry, profile, client, invoice, PDF and payment over real API",
     preview.getByRole("heading", { name: /Invoice \d+/ }),
   ).toBeVisible();
   await expect(preview.getByText("₹154.32").first()).toBeVisible();
+  expect((await (await finalized).json()).invoice.issuer_snapshot).toMatchObject({
+    name: desktopOnboarding ? "Studio Alex" : "Independent Studio",
+    address: { line1: "12 Studio Road", city: "Mumbai" },
+  });
   const download = page.waitForEvent("download");
   await preview.getByRole("button", { name: "Download PDF" }).click();
   const pdf = await download;

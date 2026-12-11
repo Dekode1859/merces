@@ -1,6 +1,6 @@
 import { useForm } from "@mantine/form";
-import { Button, Checkbox, FileInput, Select } from "@mantine/core";
-import { useContext, useEffect, useState } from "react";
+import { Button, Checkbox, FileInput, Select, Stack, Text } from "@mantine/core";
+import { useContext, useEffect, useId, useState } from "react";
 import type {
   Client,
   ClientInput,
@@ -245,7 +245,12 @@ export function PaymentFields({ value, change, fieldErrors }: {
   </div>;
 }
 
-export function Profile({ changed, continueInvoice }: { changed: () => void; continueInvoice?: () => void }) {
+export function Profile({ changed, continueInvoice, dismissOnboarding }: {
+  changed: () => void;
+  continueInvoice?: () => void;
+  dismissOnboarding?: () => void;
+}) {
+  const formId = useId();
   const [value, setValue] = useState<IssuerInput>({
       display_name: "",
       billing_address: emptyParty.billing_address,
@@ -361,27 +366,29 @@ export function Profile({ changed, continueInvoice }: { changed: () => void; con
       setBusy(false);
     }
   }
-  return (
+  const submit = (
+    <Button variant="filled" type="submit" form={formId} className="primary" loading={busy} disabled={!loaded}>
+      {busy ? "Saving…" : continueInvoice ? "Save and continue invoice" : "Save billing profile"}
+    </Button>
+  );
+  const fields = (
     <>
-      <header className="page-header">
-        <div>
-          <h1>Your profile</h1>
-          <p className="muted">
-            The details your clients see on every invoice.
-          </p>
-        </div>
-      </header>
       {!loaded && <ErrorNotice error={error} retry={() => void load()} />}
       {!loaded && !error && <p role="status">Loading billing profile…</p>}
       {loaded && (
         <form
+          id={formId}
           className="settings-form"
           onSubmit={async (e) => {
             e.preventDefault();
+            if (busy) return;
             const form = e.currentTarget;
             setError(null);
             setMessage("");
             const errors = { ...validateTaxProfile(tax), ...(continueInvoice ? billingProfileErrors(value) : {}) };
+            if (dismissOnboarding && !value.display_name?.trim()) {
+              errors.display_name = "Enter your billing name.";
+            }
             setCheckedTaxFields({
               pan: true,
               "gst.gstin": true,
@@ -415,6 +422,7 @@ export function Profile({ changed, continueInvoice }: { changed: () => void; con
               setMessage("Billing and tax profiles saved.");
               changed();
               continueInvoice?.();
+              dismissOnboarding?.();
             } catch (e) {
               if (e instanceof ApiError && e.fields.length) {
                 setFieldErrors(Object.fromEntries(e.fields.map((field) => [
@@ -582,15 +590,39 @@ export function Profile({ changed, continueInvoice }: { changed: () => void; con
               })}
             </div>
           </section>
-          <ErrorNotice error={error} />
+          {!dismissOnboarding && <ErrorNotice error={error} />}
           <div className="actions">
-            <Button variant="filled" type="submit" className="primary" loading={busy} disabled={!loaded}>
-              {busy ? "Saving…" : continueInvoice ? "Save and continue invoice" : "Save billing profile"}
-            </Button>
+            {!dismissOnboarding && submit}
             <span role="status">{message}</span>
           </div>
         </form>
       )}
+    </>
+  );
+  if (dismissOnboarding) {
+    return (
+      <Modal title="Set up your billing profile" close={dismissOnboarding} dismissible={!busy} wide>
+        <Stack className="modal-body" gap="md">
+          <Text size="sm" c="dimmed">Add the billing details your clients will see on invoices. You can edit them later in Profile.</Text>
+          {fields}
+        </Stack>
+        <footer className="billing-setup-actions">
+          {loaded && Boolean(error) && <div className="billing-setup-error"><ErrorNotice error={error} /></div>}
+          <Button variant="subtle" onClick={dismissOnboarding} disabled={busy}>Set up later</Button>
+          {submit}
+        </footer>
+      </Modal>
+    );
+  }
+  return (
+    <>
+      <header className="page-header">
+        <div>
+          <h1>Your profile</h1>
+          <p className="muted">The details your clients see on every invoice.</p>
+        </div>
+      </header>
+      {fields}
     </>
   );
 }

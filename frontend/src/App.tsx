@@ -1,6 +1,6 @@
 import { ActionIcon, Alert, Menu, Tooltip, useComputedColorScheme, useMantineColorScheme } from "@mantine/core";
 import { useEffect, useRef, useState } from "react";
-import { api } from "./api";
+import { api, ApiError } from "./api";
 import { privateCache } from "./private-cache";
 import { LOCAL_MODE, OIDC_MODE, resetSession, sessionInfo, signOut } from "./session";
 import type { Client, Draft, Invoice, SettingsPatch } from "./contracts";
@@ -24,6 +24,8 @@ import {
 import { ErrorNotice, LoadingScreen, NavigationIcon } from "./ui";
 import { WorkspacePreferences } from "./preferences";
 
+const DESKTOP = LOCAL_MODE && import.meta.env.VITE_MERCES_DESKTOP === "true";
+
 function path() {
   return location.hash.slice(1).split("?")[0] || "/";
 }
@@ -45,6 +47,7 @@ function App() {
     [name, setName] = useState(""),
     [email, setEmail] = useState(""),
     [accountId, setAccountId] = useState<string | null>(null),
+    [billingSetup, setBillingSetup] = useState(DESKTOP ? "checking" : "done"),
     [preferences, setPreferences] = useState<SettingsPatch>({
       locale: "en-IN",
       date_format: "DD/MM/YYYY",
@@ -234,6 +237,22 @@ function App() {
     return () => { active = false; };
   }, [signedIn, epoch]);
   useEffect(() => {
+    if (!DESKTOP || !accountId) return;
+    let active = true;
+    api.issuer().then((profile) => {
+      if (active) setBillingSetup(profile.display_name?.trim() ? "done" : "prompt");
+    }).catch((e) => {
+      if (!active) return;
+      if (e instanceof ApiError && e.code === "ISSUER_PROFILE_NOT_FOUND") {
+        setBillingSetup("prompt");
+      } else {
+        setError(e);
+        setBillingSetup("done");
+      }
+    });
+    return () => { active = false; };
+  }, [accountId]);
+  useEffect(() => {
     if (!signedIn || !accountId || !route.startsWith("/draft/") || route === "/draft/new") return;
     let active = true;
     queueMicrotask(async () => {
@@ -312,12 +331,15 @@ function App() {
   if (!accountId) return error
     ? <main className="loading-screen"><ErrorNotice error={error} retry={refresh} /></main>
     : <LoadingScreen />;
+  if (billingSetup === "checking") return <LoadingScreen />;
   const section = ["/", "/login", "/signup", "/otp"].includes(route)
       ? "home"
       : route.split("/")[1],
     clientId = route.startsWith("/clients/") ? route.split("/")[2] : null,
     returnDraftId = new URLSearchParams(location.hash.split("?")[1]).get("draft");
   const pendingInvoice = section === "invoices" ? latestFinalization(accountId) : null;
+  const showBillingSetup = section === "home" && billingSetup === "prompt";
+  const dismissBillingSetup = () => setBillingSetup("done");
   return (
     <WorkspacePreferences value={preferences}>
       <div className="app-shell" key={accountId}>
@@ -414,8 +436,8 @@ function App() {
           </div>
           <div className="page-content">
             <ErrorNotice error={error} retry={() => location.reload()} />
-            {import.meta.env.VITE_MERCES_DESKTOP === "true" && <DesktopUpdate
-              allowed={!working && !finalization && !clientForm && !payment && !preview
+            {import.meta.env.VITE_MERCES_DESKTOP_UPDATES === "true" && <DesktopUpdate
+              allowed={!showBillingSetup && !working && !finalization && !clientForm && !payment && !preview
                 && ["home", "clients", "invoices", "draft"].includes(section)}
               hasUnsavedWork={() => dirty.current}
             />}
@@ -533,6 +555,7 @@ function App() {
             )}
           </div>
         </main>
+        {showBillingSetup && <Profile changed={refresh} dismissOnboarding={dismissBillingSetup} />}
         {preview && (
           <Preview
             invoice={preview}

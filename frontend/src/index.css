@@ -699,6 +699,15 @@ th.numeric {
   position: sticky;
   bottom: 0;
 }
+.modal .billing-setup-actions button {
+  flex: 0 0 auto;
+}
+.billing-setup-error {
+  flex-basis: 100%;
+}
+.billing-setup-error .notice {
+  margin: 0;
+}
 .modal h3 {
   margin: 24px 0 16px;
 }
