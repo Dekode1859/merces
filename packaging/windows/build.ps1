@@ -35,6 +35,7 @@ $stage = Join-Path $output ("build-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $stage | Out-Null
 $oldMode = $env:APP_MODE
 $oldDesktop = $env:VITE_MERCES_DESKTOP
+$oldDesktopUpdates = $env:VITE_MERCES_DESKTOP_UPDATES
 $oldEnvironment = $env:UV_PROJECT_ENVIRONMENT
 try {
     $env:UV_PROJECT_ENVIRONMENT = Join-Path $stage '.venv'
@@ -46,7 +47,8 @@ try {
     Push-Location (Join-Path $repo 'frontend')
     try {
         $env:APP_MODE = 'local'
-        $env:VITE_MERCES_DESKTOP = if ($PublisherSubject) { 'true' } else { 'false' }
+        $env:VITE_MERCES_DESKTOP = 'true'
+        $env:VITE_MERCES_DESKTOP_UPDATES = if ($PublisherSubject) { 'true' } else { 'false' }
         Invoke-Checked npm.cmd ci
         & npm.cmd run build -- --outDir (Join-Path $stage 'web')
         if ($LASTEXITCODE -ne 0) {
@@ -97,6 +99,7 @@ try {
 } finally {
     $env:APP_MODE = $oldMode
     $env:VITE_MERCES_DESKTOP = $oldDesktop
+    $env:VITE_MERCES_DESKTOP_UPDATES = $oldDesktopUpdates
     $env:UV_PROJECT_ENVIRONMENT = $oldEnvironment
     $resolvedStage = (Resolve-Path -LiteralPath $stage).Path
     $resolvedOutput = (Resolve-Path -LiteralPath $output).Path
