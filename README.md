@@ -1,6 +1,6 @@
 # Merces
 
-<img src="packaging/windows/assets/wizard-banner.png" alt="Merces logo and wordmark" width="164">
+![Merces logo and wordmark](docs/merces-banner.png)
 
 Merces is an invoicing app for freelancers and independent professionals in India. Save your billing details and clients, create invoices in Indian rupees with or without GST, download PDFs with your own branding, and track which invoices have been paid.
 
